@@ -24,5 +24,6 @@ docs/                     # 共享规范与开发分工
 - [前端 Specs](hkustgz-mealmate-web/specs/README.md)
 - [后端 Specs](hkustgz-mealmate-server/specs/README.md)
 - [开发分工](docs/开发分工.md)
+- [CI 使用说明](docs/CI使用说明.md)：push / PR 自动执行基础检查。
 
 目前已完成项目结构与设计文档，应用代码待实现。启动与测试说明将在工程初始化后补充。
