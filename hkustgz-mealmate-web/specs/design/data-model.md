@@ -21,10 +21,10 @@
 ```text
 idle → submitting → streaming → completed
                    ↘ failed
-submitting / streaming → recovering → streaming / completed / failed
+submitting / streaming → recovering → completed / failed / unconfirmed
 ```
 
-recovering 表示客户端无法确认最终状态，不等于服务端失败。恢复读取历史，不重发新消息；若服务端仍 pending，按后续确定的有界查询和超时策略处理。禁止无限轮询。切换会话或账号后，旧请求以会话 ID 和请求代次校验，不得更新新页面。
+recovering 表示客户端无法确认最终状态，不等于服务端失败。恢复读取历史，不重发新消息；若服务端仍 pending，按共享 spec §5.1 立即查询、每2秒一次，最多15次或30秒处理。禁止无限轮询。切换会话或账号后，旧请求以会话 ID 和请求代次校验，不得更新新页面。
 
 result 表示拿到最终业务数据；done 为协议结束信号。result 后断线可用已收结果显示，但需核对历史终态，恢复结果以 messageID 去重。done 缺少 result 的成功状态视为协议异常并查历史。
 
@@ -33,3 +33,11 @@ result 表示拿到最终业务数据；done 为协议结束信号。result 后�
 client_message_id 在首次提交前生成，同一提交重试保留；正文更改后必须成为新提交。资料草稿可本地保留，服务器资料为权威值。账号身份失效后清除该账号缓存；密钥、完整模型上下文和原始工具响应不下发前端。
 
 具体状态管理库未选定，实施时按 Taro 工程选择最少依赖。认证凭据存储、缓存期限和草稿是否跨启动保留需结合身份方案确定。
+
+## 恢复与接口映射
+
+使用 client_message_id 定位接口恢复；pending 保持 recovering，不重新订阅事件流；404、查询失败或到限进入 unconfirmed，保留原 ID 和正文，允许手动查询。404 可显式用原 ID 原文重试 POST。401 先恢复身份。离开会话停止轮询，迟到响应不更新其他页面。
+
+POST 根据 Content-Type 区分 SSE 新请求和 JSON 原轮次响应。重复请求不执行模型；failed 仅在用户主动重执行且 retryable=true 时使用新 ID。历史用户消息 completed 仅表示受理，执行结果以助手消息或定位响应为准。错误从历史恢复 code/message/retryable。
+
+反馈为 liked/disliked/null 单一值，同菜品写入串行；选择使用 client_choice_id 独立幂等创建。接口引用共享 spec §6.1。

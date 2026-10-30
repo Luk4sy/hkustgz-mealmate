@@ -41,3 +41,15 @@
 ## 待确认
 
 导航与视觉方案、认证交互、资料长度限制、取消入口、历史分页、下架详情语义尚待确认。流式协议需在所选 Taro 与微信环境验证；接口不能直接套用浏览器 EventSource。
+
+## 五项契约补齐的验收
+
+| 编号 | 场景 | 期望 |
+| --- | --- | --- |
+| W12 | 受理后 accepted 丢失 | 原 client_message_id 定位原轮次和消息ID，跨用户404 |
+| W13 | 消息幂等与冲突 | pending/completed/failed 重复POST均200 JSON且不增加模型调用和消息；异文409 idempotency_conflict；新ID忙碌409 conversation_busy |
+| W14 | 断线恢复 | 立即查询，之后每2秒，最多15次或30秒；pending保持recovering，404/失败/到限转unconfirmed；手动查询保留ID |
+| W15 | 失败事件未送达 | 定位与历史恢复相同错误三字段；仅用户主动重执行retryable失败才生成新ID |
+| W16 | 反馈和选择重复操作 | liked/disliked/null替换；同值PUT时间不变；选择同ID同内容返回原记录、异内容409；删除后创建409 choice_deleted、重复删除204；选择不改反馈 |
+
+以共享 spec §5.1、§5.2、§6.1 为准。后端检查存储和执行次数，前端使用一致 fixtures 检查状态与用户操作；恢复时间用 fake 时钟验证。

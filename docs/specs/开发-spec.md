@@ -85,6 +85,28 @@ PUT 请求示例：
 
 同用户、同会话、同 client_message_id 用于防止重试重复提交；相同 ID 不同正文应拒绝。同一会话首版建议同一时刻只运行一轮，其余返回 409。断线后通过历史查询最终状态，不自动再启动一次 Agent；取消与超时规则在实施计划补齐。
 
+#### 请求定位与重复提交
+
+客户端发送前生成并保存 client_message_id，收到 accepted 前也可定位请求：`GET /conversations/{id}/requests/{client_message_id}`。只允许会话所有者查询；不存在或无权访问返回 404。查询不触发 Agent。
+
+定位响应固定包含 client_message_id、request_id、user_message_id、assistant_message_id、status、result、error；status 为 pending/completed/failed。pending 时 result 和 error 为 null；completed 时 result 为最终业务结果且 error 为 null；failed 时 result 为 null，error 为下文错误对象。成功和失败都返回 HTTP 200，表示成功读取状态。
+
+POST 消息按以下顺序处理，并在事务或等效原子边界内查重与占位：
+
+1. 验证身份和会话归属。
+2. 查找同一 client_message_id；正文按首次受理原文比较，不同则返回 409 `idempotency_conflict`。
+3. 相同正文且记录存在时，返回 HTTP 200、`application/json` 的定位响应，无论 pending/completed/failed 均不再次执行 Agent。
+4. 新 ID 且会话已有 pending 轮次时返回 409 `conversation_busy`，不创建消息。
+5. 新 ID 且可受理时创建占位及消息，返回 HTTP 200、`text/event-stream`。客户端必须按 Content-Type 选择 JSON 或事件解析。
+
+定位 404 不能证明先前网络请求永远不会到达；客户端可对同一 ID、同一正文显式重试 POST，由服务端幂等规则处理。已记录 failed 的消息使用旧 ID 只读取原失败；用户明确选择重新执行且 retryable=true 时，生成新 ID，保留旧记录。不得自动循环重试。
+
+#### 断线恢复
+
+首版不重新订阅旧事件流。断线进入 recovering，使用定位接口查询；pending 保持 recovering，completed/failed 进入相应终态。建议恢复查询立即一次，其后间隔 2 秒，最多共 15 次，或进入 recovering 满 30 秒即停止，以先到者为准。到限、定位请求失败或 404 时进入 `unconfirmed`，显示“暂时无法确认结果”，保留 ID 和正文，并提供手动查询；404 可另提供原 ID 重试提交。
+
+401 转入身份恢复流程，恢复身份后再查原请求。离开会话停止页面轮询；返回时可重新查询。客户端轮询到限不将后端标为 failed，不取消其执行，也不自动提交新消息。
+
 ### 5.2 事件草案
 
 建议采用 `text/event-stream` 帧格式；小程序由分块 HTTP 读取并解析，不依赖浏览器 EventSource。跨数据块的半帧、多字节文字、心跳和断线行为需获准后验证。
@@ -117,6 +139,10 @@ kind 为 recommendation、clarification、answer、no_results。对于 recommend
 
 历史消息至少含 message_id、role、created_at、status、text、result；status 区分 pending、completed、failed。重读历史保留卡片当时的快照，后续详情展示最新数据并说明变化。“第二个”引用当时展示顺序，不能用新查询顺序替换。
 
+历史每条消息还返回 request_id 和 client_message_id，同一轮用户与助手消息共享这两个字段。助手消息返回 error，格式为 `{"code":"model_timeout","message":"本次推荐超时，请稍后重试","retryable":true}` 或 null。pending/completed 的 error 为 null；failed 的 error 必填，result 为 null。用户消息 status 表示已受理（completed），result/error 均为 null；轮次状态以助手消息或定位接口为准。
+
+error 的 code、message、retryable 在流、请求定位及历史中保持一致并持久化。message 为适合用户阅读的说明，不暴露供应商原始响应、堆栈或凭据。retryable 表示允许用户重新执行，不授权自动重试；鉴权与输入问题需先纠正。
+
 ## 6. 菜品卡片与详情
 
 下面仅为字段示例，不代表真实菜单或已验证菜品：
@@ -143,6 +169,24 @@ kind 为 recommendation、clarification、answer、no_results。对于 recommend
 card_id 在所属 assistant_message_id 内唯一；请求结果与历史均携带该消息标识。菜品、规格、餐厅及价格字段由知识库组装，reason 由 Agent 生成并核对。annotations 表达推断/估算，引用 sources 中稳定的 source_id；来源至少保留类型、名称、URL 或证据标识、采集/检索时间、适用范围。外部参考不替换本店事实。
 
 `GET /foods/{id}` 返回菜品、餐厅、全部有效规格、标签及来源，包含未知值。反馈为菜品级，购买价格绑定规格；详情与历史接口的下架展示及错误语义须在实施计划明确。
+
+### 6.1 反馈与选择记录契约
+
+以下路径均使用 `/api/v1` 前缀。所有归属从认证上下文获取，菜品状态不从前端信任。反馈采用单一当前值 liked/disliked/null；设置 liked 替换 disliked，反之亦然，null 表示撤销，不恢复更早的反馈。
+
+| 方法与路径 | 请求 | 成功响应 |
+| --- | --- | --- |
+| GET /me/food-feedback?food_id={id} | 无；food_id 必填 | 200：food_id、value、updated_at；无反馈时 value/updated_at 为 null |
+| PUT /me/food-feedback/{food_id} | value 为 liked、disliked 或 null | 200：food_id、value、updated_at |
+| POST /me/meal-choices | client_choice_id、food_id、variant_id | 首次 201：choice_id、client_choice_id、food_id、variant_id、created_at |
+| GET /me/meal-choices/{choice_id} | 无 | 200：同创建响应 |
+| DELETE /me/meal-choices/{choice_id} | 无 | 204，无响应体 |
+
+PUT 是设置最终状态，重复相同值保持原 updated_at。前端同一道菜的写入串行处理，收到响应后再开放下一次操作；多端并发以最后提交生效为准。
+
+选择记录的 variant_id 必须属于 food_id，关系无效返回 400 `invalid_variant`；未知菜品/规格返回 404。已下架但仍保留的菜品和规格允许记反馈或选择，记录行为不表示当前可售。不存在的当前用户选择返回 404；已删除且归属当前用户的选择再次 DELETE 返回 204，GET 返回 404。
+
+选择创建按 (user_id, client_choice_id) 幂等；同 ID 同 food_id/variant_id 返回原记录（200），不同内容返回 409 `idempotency_conflict`。创建成功后记录被删除，再以原 ID 创建返回 409 `choice_deleted`，不能复活；新一次主动选择使用新 ID。删除记录保留幂等信息，防止迟到重试重建记录。选择不修改喜欢/不喜欢。
 
 没有图片用占位图；无可核对规格和价格的商品不能作为满足严格预算的正常推荐。菜品和规格 ID 映射需稳定，不能用排序位置生成。
 
