@@ -20,13 +20,18 @@
 hkustgz-mealmate/
 ├── README.md
 ├── .gitignore
+├── hkustgz-mealmate-server/   # Go 业务后端与 Agent
+├── hkustgz-mealmate-web/      # Taro 微信小程序
+├── pipeline/                 # 离线数据处理
 └── docs/
     ├── 开发分工.md
     └── specs/
         └── 开发-spec.md
 ```
 
-后续按实施计划建立 `miniapp/`、`server/`、`pipeline/`、`eval/`。当前仅完成 Git 和文档初始化，尚未创建应用工程或安装依赖。
+一个 Git 仓库包含前后端两个独立工程，各自管理依赖、开发与构建，通过 HTTP 接口通信。`hkustgz-mealmate-web` 的目标是微信小程序。Agent 在 `hkustgz-mealmate-server` 内按模块组织，通过 Go 接口与用户业务协作，共同部署为一个服务并使用一个 SQLite 文件。
+
+目录已建立并提供职责说明，应用配置与代码待实施计划落地；后续按需建立 `eval/`。
 
 ## 开发状态
 
