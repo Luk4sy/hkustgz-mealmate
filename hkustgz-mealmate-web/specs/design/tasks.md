@@ -20,3 +20,5 @@ W-T03 与 W-T04 可用共同 fixtures 独立推进；只有真实后端联调成
 ## 修正的任务覆盖
 
 W-T04 实现 SSE/JSON 解析及有界恢复；W-T06 恢复消息关联ID和历史错误；W-T07 接入反馈/选择契约；W-T08 验证 W12–W16。
+
+W-T07 实现反馈 unconfirmed、按用户持久化的 PendingChoice/ConfirmedChoice、主动恢复与删除重试；W-T08 覆盖 W17–W19，包括真实页面重建与本地存储故障。
