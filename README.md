@@ -7,6 +7,8 @@
 1. [开发 Spec](docs/specs/开发-spec.md)：范围、产品规则、接口草案和验收场景。
 2. [开发分工](docs/开发分工.md)：三位成员的责任和交接边界。
 
+工程级规范：[后端 Specs](hkustgz-mealmate-server/specs/README.md) · [小程序 Specs](hkustgz-mealmate-web/specs/README.md)。
+
 ## 技术路线
 
 - 前端：Taro 微信小程序。
