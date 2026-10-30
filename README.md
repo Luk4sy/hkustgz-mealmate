@@ -24,6 +24,7 @@ docs/                     # 共享规范与开发分工
 - [前端 Specs](hkustgz-mealmate-web/specs/README.md)
 - [后端 Specs](hkustgz-mealmate-server/specs/README.md)
 - [开发分工](docs/开发分工.md)
+- [AI 开发规则](AGENTS.md) · [团队 AI 协作规范](docs/AI协作规范.md)
 - [CI 使用说明](docs/CI使用说明.md)：push / PR 自动执行基础检查。
 
 前后端基础工程已初始化：后端提供健康检查，小程序提供开发预览与连接检查。业务功能按 specs 后续实现。
