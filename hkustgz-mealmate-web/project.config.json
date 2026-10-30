@@ -1,0 +1,12 @@
+{
+  "miniprogramRoot": "dist/",
+  "projectname": "hkustgz-mealmate",
+  "description": "HKUSTGZ MealMate 微信小程序",
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "setting": {
+    "es6": false,
+    "minified": true,
+    "urlCheck": true
+  }
+}

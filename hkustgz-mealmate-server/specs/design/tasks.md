@@ -1,6 +1,6 @@
 # 后端任务拆解
 
-状态：设计级工作分解，全部未开始。不是可直接执行的实施计划；先冻结 [spec](spec.md) 和 [数据模型](data-model.md)，再用 Superpowers writing-plans 写具体签名、步骤和命令。
+状态：设计级工作分解。S-T02 的 Go/HTTP 骨架和 CI 已建立，SQLite、迁移及业务任务尚未完成。不是可直接执行的实施计划；先冻结 [spec](spec.md) 和 [数据模型](data-model.md)，再用 Superpowers writing-plans 写具体签名、步骤和命令。
 
 路径相对后端工程；每个开发任务先写能暴露业务问题的测试，再实现并提交。fake 与真实外部服务的验证分开记录。
 

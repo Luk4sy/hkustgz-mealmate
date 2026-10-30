@@ -29,3 +29,63 @@ jobs:
         run: python3 scripts/ci/check_docs.py
       - name: Check whitespace in tracked files
         run: git diff --check "$(git hash-object -t tree /dev/null)" HEAD
+
+  server:
+    name: Go test and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: hkustgz-mealmate-server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+          cache: false # Standard library only; enable with go.sum when dependencies are added.
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Test with race detector
+        run: go test -race ./...
+      - name: Build server
+        run: go build -o bin/mealmate-server ./cmd/server
+
+  mini-program:
+    name: Mini program test and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: hkustgz-mealmate-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: hkustgz-mealmate-web/.nvmrc
+          cache: npm
+          cache-dependency-path: hkustgz-mealmate-web/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build WeChat mini program
+        run: npm run build:weapp
+      - name: Verify build output
+        run: |
+          test -s dist/app.json
+          test -s dist/app.js
+          test -s dist/pages/index/index.wxml
+          test -s dist/pages/index/index.js

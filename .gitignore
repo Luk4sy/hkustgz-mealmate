@@ -17,3 +17,6 @@ __pycache__/
 *.sqlite3-wal
 *.log
 coverage/
+hkustgz-mealmate-server/bin/
+project.private.config.json
+.swc/

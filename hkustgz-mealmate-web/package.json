@@ -1,0 +1,39 @@
+{
+  "name": "hkustgz-mealmate-web",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  },
+  "scripts": {
+    "dev:weapp": "taro build --type weapp --watch",
+    "build:weapp": "taro build --type weapp",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/services/*.test.ts"
+  },
+  "dependencies": {
+    "@tarojs/components": "4.3.1",
+    "@tarojs/react": "4.3.1",
+    "@tarojs/runtime": "4.3.1",
+    "@tarojs/shared": "4.3.1",
+    "@tarojs/taro": "4.3.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@babel/plugin-proposal-decorators": "7.29.7",
+    "@babel/plugin-transform-class-properties": "7.29.7",
+    "@tarojs/cli": "4.3.1",
+    "@tarojs/helper": "4.3.1",
+    "@tarojs/plugin-framework-react": "4.3.1",
+    "@tarojs/plugin-platform-weapp": "4.3.1",
+    "@tarojs/vite-runner": "4.3.1",
+    "@types/node": "24.10.0",
+    "@types/react": "18.3.26",
+    "@vitejs/plugin-react": "4.7.0",
+    "postcss": "8.5.6",
+    "typescript": "5.9.3",
+    "vite": "4.5.14"
+  }
+}

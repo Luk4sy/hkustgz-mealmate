@@ -1,21 +1,22 @@
 # CI 使用说明
 
-每次向任意分支 push 或创建、更新 PR，GitHub Actions 都会运行 `CI / Repository checks`。相同事件、分支的旧运行会被取消；单次检查最多运行 10 分钟。仅打 tag 不触发本工作流。
+每次向任意分支 push 或创建、更新 PR，GitHub Actions 都会运行 CI。相同事件、分支的旧运行会被取消；仅打 tag 不触发本工作流。
 
-## 当前检查
+## 三个检查作业
 
-- 文档检查器自身的回归测试。
-- Git 跟踪的 Markdown 文件内，行内链接与图片的本地文件是否存在；支持中文、URL 编码及一级括号路径。
-- 标记为 `json` 的围栏代码块是否为合法 JSON，以及代码围栏是否闭合。
-- 整个已提交文件树的 Git 空白检查，例如行尾空格、冲突标记及文件末尾多余空行。
+| 作业 | 内容 | 超时 |
+| --- | --- | --- |
+| Repository checks | 文档检查器测试、本地文件链接、JSON 示例、代码围栏、Git 全树空白检查 | 10 分钟 |
+| Go test and build | Go 1.27 最新补丁、gofmt、go vet、go test -race、构建服务二进制 | 15 分钟 |
+| Mini program test and build | Node 版本文件、npm ci、TypeScript 检查、单元测试、微信小程序构建及产物检查 | 20 分钟 |
 
-外部网址可用性、标题锚点、引用式链接及复杂 Markdown 语法不在当前检查范围。说明性代码块及行内代码中的示例链接跳过；新文件须先 `git add` 才会参与文档扫描。
+三个作业无条件执行，不因为代码未变化而跳过。应用检查通过仅表示当前工程与已有测试通过，不代表未实现的业务已完成，也不替代微信开发者工具和真机验收。
 
-当前仓库还没有 Go/Taro 应用，绿色状态仅表示以上检查通过，不表示应用测试或构建通过。
+文档扫描仅针对 Git 跟踪文件，检查行内链接与图片的本地文件是否存在；支持中文、URL 编码及一级括号路径。外部网址、标题锚点、引用式链接及复杂 Markdown 语法不在范围内。说明性代码块及行内代码中的示例链接跳过；新文件须先 git add。
 
-## 本地运行
+## 本地检查
 
-在仓库根目录使用 Python 3.10 或更新版本（仅标准库，无需安装依赖）：
+仓库根目录（Python 3.10+，仅标准库）：
 
 ```bash
 python3 -m unittest discover -s scripts/ci -p 'test_*.py' -v
@@ -23,29 +24,41 @@ python3 scripts/ci/check_docs.py
 git diff --check "$(git hash-object -t tree /dev/null)"
 ```
 
-本地最后一条检查已跟踪的工作区内容，CI 检查提交 `HEAD`。新增文件先暂存，再执行上述检查。
+后端目录：
 
-## 在 GitHub 查看
+```bash
+test -z "$(gofmt -l .)"
+go vet ./...
+go test -race ./...
+go build -o bin/mealmate-server ./cmd/server
+```
 
-1. 提交并 push 功能分支。
-2. 打开仓库 **Actions → CI**，选择对应提交。
-3. 点击 **Repository checks** 查看具体步骤；错误文档会输出路径和行号。
-4. 修正后再次 push，自动重新检查。在 PR 的 Checks 区域也可以查看结果。
+小程序目录：
 
-手动运行入口为 **Actions → CI → Run workflow**；该入口需要工作流已存在于默认分支。CI 不需要配置 Secrets 或部署服务器。
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run build:weapp
+```
 
-团队约定检查通过再合并。工作流本身不会强制禁止合并；如需强制门禁，后续在仓库规则中将 `Repository checks` 设为必需检查，并确认当前账户方案支持私有仓库的相应规则。
+本地空白检查使用已跟踪的工作区内容，CI 检查提交 HEAD。两端环境与启动说明见 [后端 README](../hkustgz-mealmate-server/README.md) 和 [小程序 README](../hkustgz-mealmate-web/README.md)。
 
-## 应用初始化后接入
+## 查看结果
 
-在创建应用工程的同一个 PR 中补充真实检查，不要用“文件不存在就跳过”代替接入：
+1. push 功能分支后，打开仓库 **Actions → CI**，选择对应提交。
+2. 点击失败作业，展开具体步骤查看日志；文档错误输出路径和行号。
+3. 修正后再次 push，自动重新检查。在 PR 的 Checks 区域也可查看结果。
 
-| 工程 | 接入条件 | 后续检查 |
-| --- | --- | --- |
-| Go 后端 | go.mod、选定 Go 版本、实际代码 | 格式检查、go vet、go test、go build；根据驱动配置 SQLite 测试环境 |
-| Taro 小程序 | package.json、锁文件、确定包管理器与脚本 | 锁文件安装、类型检查、lint、测试、小程序构建 |
-| Python 数据管道 | 依赖文件与实际处理脚本 | 固定依赖、单元测试与数据样本校验 |
+手动入口为 **Actions → CI → Run workflow**，需要工作流已存在于默认分支。CI 不需要 Secrets、服务器或真实模型。
 
-检查使用离线 fixtures，不依赖真实用户数据或在线模型。CI 权限为 `contents: read`，checkout 使用固定版本 SHA 且不保留凭据。
+团队约定三个作业通过再合并。工作流本身不会强制禁止合并；后续可按账户方案支持情况，将三个作业设置为仓库必需检查。当前没有修改仓库合并规则。
 
-本阶段不创建镜像、不推送 GHCR、不访问服务器、不上传微信版本。参考部署指南中的 tag 发版流程在后续 CD 阶段适配；MealMate 使用 SQLite 与小程序，不复制原项目的 MySQL 或服务器配置。
+## 后续扩展
+
+- 后端加入第三方依赖时提交 go.sum，再启用 setup-go 依赖缓存；当前只有标准库。
+- 前端新增测试文件须同步测试入口，使其确实执行；引入 lint 工具后增加对应 CI 步骤。
+- Python 数据管道建立实际脚本与依赖后，再接入离线样本校验。
+- CI 使用 contents: read，官方 Action 固定 SHA，checkout 不保留凭据；Node/npm 依赖使用版本文件与锁文件，Go 1.27 系列获取最新补丁。
+
+本阶段不创建镜像、不访问服务器、不上传微信版本。参考部署指南的 tag 发版流程在后续 CD 阶段适配。
