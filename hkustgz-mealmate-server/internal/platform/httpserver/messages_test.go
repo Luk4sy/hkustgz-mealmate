@@ -12,9 +12,18 @@ import (
 	"testing"
 )
 
-func testAccountsAPI(t *testing.T) (*sql.DB, func(string, string, string, string) *httptest.ResponseRecorder, string, string) {
+type apiRequest func(method, path, token, body string) *httptest.ResponseRecorder
+
+func testAccountsAPI(t *testing.T) (*sql.DB, apiRequest, string, string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "test.db")+"?_foreign_keys=on")
+	db := seedAccountsDB(t, filepath.Join(t.TempDir(), "test.db"))
+	request, login := newTestAPI(t, db)
+	return db, request, login("a"), login("b")
+}
+
+func seedAccountsDB(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +43,11 @@ func testAccountsAPI(t *testing.T) (*sql.DB, func(string, string, string, string
 			t.Fatal(err)
 		}
 	}
+	return db
+}
+
+func newTestAPI(t *testing.T, db *sql.DB) (apiRequest, func(string) string) {
+	t.Helper()
 	mux := NewHandler(db)
 	request := func(method, path, token, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
@@ -53,7 +67,7 @@ func testAccountsAPI(t *testing.T) (*sql.DB, func(string, string, string, string
 		}
 		return out.Token
 	}
-	return db, request, login("a"), login("b")
+	return request, login
 }
 
 func TestFixedReplyRoundTrip(t *testing.T) {

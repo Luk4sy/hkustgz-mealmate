@@ -208,6 +208,8 @@ PUT 是设置最终状态，重复相同值保持原 updated_at。前端同一�
 
 选择记录的 variant_id 必须属于 food_id，关系无效返回 400 `invalid_variant`；未知菜品/规格返回 404。已下架但仍保留的菜品和规格允许记反馈或选择，记录行为不表示当前可售。不存在的当前用户选择返回 404；已删除且归属当前用户的选择再次 DELETE 返回 204，GET 返回 404。
 
+创建选择时缺少必填编号或编号为空白时返回 400 invalid_input。未知菜品、规格、选择记录分别返回 404 food_not_found、variant_not_found、choice_not_found。存储不可用时返回 503 choice_unavailable。
+
 选择创建按 (user_id, client_choice_id) 幂等；同 ID 同 food_id/variant_id 返回原记录（200），不同内容返回 409 `idempotency_conflict`。创建成功后记录被删除，再以原 ID 创建返回 409 `choice_deleted`，不能复活；新一次主动选择使用新 ID。删除记录保留幂等信息，防止迟到重试重建记录。选择不修改喜欢/不喜欢。
 
 #### 选择请求的本地保存与恢复
