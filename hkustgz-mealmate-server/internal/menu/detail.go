@@ -13,17 +13,21 @@ import (
 )
 
 type Variant struct {
-	ID        string   `json:"variant_id"`
-	Name      *string  `json:"name"`
-	PriceYuan *float64 `json:"price_yuan"`
-	Active    bool     `json:"active"`
+	Sources   []json.RawMessage `json:"sources,omitempty"`
+	ID        string            `json:"variant_id"`
+	Name      *string           `json:"name"`
+	PriceYuan *float64          `json:"price_yuan"`
+	Active    bool              `json:"active"`
 }
 
 type Detail struct {
 	ID, Name, RestaurantID, RestaurantName string
 	Active, RestaurantActive, ReviewHold   bool
 	Variants                               []Variant
-	FoodSources, RestaurantSources         json.RawMessage
+	Location, Category, ImageURL           *string
+	Tags                                   json.RawMessage
+	FoodSources, RestaurantSources         []json.RawMessage
+	hoursJSON, closedWeekdaysJSON          string
 }
 
 //go:embed detail.sql
@@ -34,18 +38,27 @@ func ReadDetail(ctx context.Context, db *sql.DB, id string) (Detail, error) {
 	if err := ctx.Err(); err != nil {
 		return Detail{}, err
 	}
+	return scanDetail(db.QueryRowContext(ctx, detailQuery+" WHERE f.id = ?", id))
+}
+
+func scanDetail(row interface{ Scan(...any) error }) (Detail, error) {
 	var d Detail
-	var variants, foodSources, restaurantSources string
-	err := db.QueryRowContext(ctx, detailQuery, id).Scan(&d.ID, &d.Name, &d.RestaurantID, &d.RestaurantName,
-		&d.Active, &d.RestaurantActive, &d.ReviewHold, &variants, &foodSources, &restaurantSources)
+	var variants, tags, foodSources, restaurantSources string
+	err := row.Scan(&d.ID, &d.Name, &d.RestaurantID, &d.RestaurantName,
+		&d.Active, &d.RestaurantActive, &d.ReviewHold, &d.Location, &d.Category, &d.ImageURL, &variants, &tags, &foodSources, &restaurantSources, &d.hoursJSON, &d.closedWeekdaysJSON)
 	if err != nil {
 		return Detail{}, err
 	}
 	if err := json.Unmarshal([]byte(variants), &d.Variants); err != nil {
-		return Detail{}, fmt.Errorf("food %s variants: %w", id, err)
+		return Detail{}, fmt.Errorf("food %s variants: %w", d.ID, err)
 	}
-	d.FoodSources = json.RawMessage(foodSources)
-	d.RestaurantSources = json.RawMessage(restaurantSources)
+	d.Tags = json.RawMessage(tags)
+	if err := json.Unmarshal([]byte(foodSources), &d.FoodSources); err != nil {
+		return Detail{}, err
+	}
+	if err := json.Unmarshal([]byte(restaurantSources), &d.RestaurantSources); err != nil {
+		return Detail{}, err
+	}
 	return d, nil
 }
 

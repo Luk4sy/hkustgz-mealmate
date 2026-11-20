@@ -35,7 +35,7 @@ func run() error {
 	defer db.Close()
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           httpserver.NewHandler(),
+		Handler:           httpserver.NewHandler(db),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

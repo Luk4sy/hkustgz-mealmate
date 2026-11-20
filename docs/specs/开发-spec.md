@@ -174,7 +174,7 @@ error 的 code、message、retryable 在流、请求定位及历史中保持一�
 
 card_id 在所属 assistant_message_id 内唯一；请求结果与历史均携带该消息标识。菜品、规格、餐厅及价格字段由知识库组装，reason 由 Agent 生成并核对。annotations 表达推断/估算，引用 sources 中稳定的 source_id；来源至少保留类型、名称、URL 或证据标识、采集/检索时间、适用范围。外部参考不替换本店事实。
 
-`GET /foods/{id}` 返回菜品、餐厅、全部有效规格、标签及来源，包含未知值。反馈为菜品级，购买价格绑定规格；详情与历史接口的下架展示及错误语义须在实施计划明确。
+`GET /foods/{id}` 返回菜品、餐厅、全部有效规格、标签及来源，包含未知值。详情返回当前 food_id、food_name、restaurant_id、restaurant_name、location、category、image_url、currency、active、restaurant_active、review_hold、variants、tags、sources。下架菜品仍返回 200 和 active=false，页面显示“已下架”。variants 仅列自身仍有效的规格；整道菜能否推荐还受上下架等条件约束。详情读取不会更新历史消息中保存的价格。未知编号返回 404 food_not_found，存储读取失败返回 503 menu_unavailable。反馈为菜品级，购买价格绑定规格。
 
 ### 6.1 反馈与选择记录契约
 
@@ -229,6 +229,6 @@ PUT 是设置最终状态，重复相同值保持原 updated_at。前端同一�
 
 ## 9. 待冻结与实施入口
 
-本文路径、字段、SSE 细节、错误语义需负责人审阅。还需明确资料校验、测试账号会话协议、分页、取消和超时、持久化衔接、下架历史访问，以及个人数据清空时日志保留范围。
+本文路径、字段、SSE 细节、错误语义需负责人审阅。还需明确资料校验、测试账号会话协议、分页、取消和超时、持久化衔接，以及个人数据清空时日志保留范围。
 
 审阅后按 writing-plans 形成新实施计划，覆盖目录、接口签名、依赖与验证。新仓库不沿用旧实施任务，需按本 spec 形成计划。本轮只准备仓库入口和 spec，不安装依赖、不连接服务器、不调用 API，不声称产品已实现或测试通过。

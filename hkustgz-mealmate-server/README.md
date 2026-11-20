@@ -59,6 +59,6 @@ CI 在 Linux 上执行以上检查。SQLite 驱动见 go.mod，模块校验和�
 - `internal/platform/httpserver/`：HTTP 路由与健康检查测试。
 - `specs/`：后端需求、模型、任务与测试设计。
 
-Rihan 负责用户业务，Jingxu 负责菜单与 Agent。菜单与用户业务 HTTP 接口待接入。
+Rihan 负责用户业务，Jingxu 负责菜单与 Agent。可用 `GET /api/v1/foods/{id}` 获取当前菜品详情，例如 `curl http://127.0.0.1:8080/api/v1/foods/F_BF_059`。用户业务 HTTP 接口待接入。
 
 开发依据：[共享 Spec](../docs/specs/开发-spec.md)、[开发分工](../docs/开发分工.md)、[后端 Specs](specs/README.md)。
