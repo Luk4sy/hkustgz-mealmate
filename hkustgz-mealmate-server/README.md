@@ -4,7 +4,7 @@ Go 后端工程。当前已实现 HTTP 服务入口和进程存活检查；后�
 
 ## 初始化本地演示账号
 
-在本目录执行。首次从空库开始时按顺序执行五个迁移；已有数据库只执行尚未应用的迁移。迁移 003 会保留有效资料，遇到旧库中的纯空白资料会中止，核实该行后再重试。
+在本目录执行。首次从空库开始时按顺序执行六个迁移；已有数据库只执行尚未应用的迁移。迁移 003 会保留有效资料，遇到旧库中的纯空白资料会中止，核实该行后再重试。
 
 ```sh
 sqlite3 -bail mealmate.db < migrations/001_menu.sql
@@ -12,6 +12,7 @@ sqlite3 -bail mealmate.db < migrations/002_users.sql
 sqlite3 -bail mealmate.db < migrations/003_profile_whitespace.sql
 sqlite3 -bail mealmate.db < migrations/004_conversations.sql
 sqlite3 -bail mealmate.db < migrations/005_turns_messages.sql
+sqlite3 -bail mealmate.db < migrations/006_food_feedback.sql
 python3 scripts/init_demo_accounts.py --db mealmate.db
 ```
 
@@ -26,7 +27,7 @@ export MEALMATE_DB_PATH="./mealmate.db"
 go run ./cmd/server
 ```
 
-数据库路径必填；文件不存在或缺少七张业务表之一时，服务启动失败。相对路径从当前目录解析，每个 SQLite 连接都开启外键约束。
+数据库路径必填；文件不存在或缺少八张业务表之一时，服务启动失败。相对路径从当前目录解析，每个 SQLite 连接都开启外键约束。
 
 默认监听 `127.0.0.1:8080`：
 

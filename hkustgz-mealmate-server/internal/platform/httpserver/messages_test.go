@@ -12,12 +12,13 @@ import (
 	"testing"
 )
 
-func TestFixedReplyRoundTrip(t *testing.T) {
+func testAccountsAPI(t *testing.T) (*sql.DB, func(string, string, string, string) *httptest.ResponseRecorder, string, string) {
+	t.Helper()
 	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "test.db")+"?_foreign_keys=on")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	files, _ := filepath.Glob("../../../migrations/*.sql")
 	for _, f := range files {
 		b, e := os.ReadFile(f)
@@ -52,7 +53,11 @@ func TestFixedReplyRoundTrip(t *testing.T) {
 		}
 		return out.Token
 	}
-	alice, bob := login("a"), login("b")
+	return db, request, login("a"), login("b")
+}
+
+func TestFixedReplyRoundTrip(t *testing.T) {
+	db, request, alice, bob := testAccountsAPI(t)
 	created := request("POST", "conversations", alice, "")
 	var conv struct {
 		ID string `json:"conversation_id"`

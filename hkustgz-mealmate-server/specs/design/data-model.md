@@ -28,7 +28,7 @@
 | message | seq、id、request_id、role、text、created_at | 按 seq 排序；(request_id, role) 唯一，助手结果快照由轮次保存 |
 | restaurant | id、code、name、hours_json、closed_weekdays_json、active、sources_json | code 唯一，营业信息可缺失 |
 | food | id、code、restaurant_id、name、variants_json、tags_json、review_hold、active | code 唯一，餐厅外键；导入校验规格编号全局唯一 |
-| food_feedback | user_id、food_id、value、updated_at | (user_id, food_id) 唯一；liked/disliked/null 单一当前值 |
+| food_feedback | user_id、food_id、value、updated_at | (user_id, food_id) 唯一；存储 liked 或 disliked，撤销时删除该行；无记录时接口返回空反馈 |
 | meal_choice | id、user_id、client_choice_id、food_id、variant_id、created_at、deleted_at | (user_id, client_choice_id) 唯一；删除保留幂等记录 |
 | action_record | request_id、tool、status、duration、usage、error | 记录动作概要与成本，不记录私密推理 |
 

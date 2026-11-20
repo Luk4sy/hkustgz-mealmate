@@ -21,6 +21,8 @@ func NewHandler(db *sql.DB) http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("GET /api/v1/me/profile", a.profile)
 	mux.HandleFunc("PUT /api/v1/me/profile", a.profile)
+	mux.HandleFunc("GET /api/v1/me/food-feedback", a.foodFeedback)
+	mux.HandleFunc("PUT /api/v1/me/food-feedback/{food_id}", a.foodFeedback)
 	mux.HandleFunc("GET /api/v1/conversations", a.conversations)
 	mux.HandleFunc("POST /api/v1/conversations", a.conversations)
 	a.registerMessageRoutes(mux)

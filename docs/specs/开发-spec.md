@@ -198,6 +198,8 @@ card_id 在所属 assistant_message_id 内唯一；请求结果与历史均携�
 | GET /me/meal-choices/{choice_id} | 无 | 200：同创建响应 |
 | DELETE /me/meal-choices/{choice_id} | 无 | 204，无响应体 |
 
+反馈 GET 和 PUT 遇到未知菜品返回 404 food_not_found，存储不可用时返回 503 feedback_unavailable。PUT 必须显式传入 value，缺失或取值无效返回 400 invalid_input。撤销成功后 value 和 updated_at 均为 null。
+
 PUT 是设置最终状态，重复相同值保持原 updated_at。前端同一道菜的写入串行处理；明确响应后结束本次写入，网络不确定时按下文恢复规则处理；多端并发以最后提交生效为准。
 
 反馈 PUT 超时或连接断开时，前端进入 `unconfirmed`，停止加载动画，保留上次确认值并显示“状态待确认”，不能把网络失败解释为写入失败。允许手动重查及重新设置反馈，不无限锁定按钮；同一时刻只允许一个正在发送的 PUT。
