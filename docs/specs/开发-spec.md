@@ -45,12 +45,14 @@ Agent 与用户业务在后端内部按模块分离，通过 Go 接口调用，�
 
 - 路径前缀 `/api/v1`，JSON 字段为 snake_case，时间用含时区的 RFC3339。
 - 外部 ID 均为字符串，价格字段为 `price_yuan`，币种 CNY，单位元；以浮点数传输和存储，最多两位小数，未知为 null。预算输入也使用元，限非负、最多两位小数。预算运算前按十进制数值逐项转成整数分，再求和、相减和比较；避免直接截断浮点数乘 100 的结果。例如 16.80 元和 3.20 元合计 2000 分，满足 20 元上限。未知价格不参与严格预算推荐。
-- 用户身份由已验证的登录上下文提供，禁止请求自行指定 user_id。本地开发和首版课堂演示使用测试账号，真实微信登录留待后续设计。预建 admin1、admin2，通过用户名和密码校验身份；会话有效期仍待确定。
+- 用户身份由已验证的登录上下文提供，禁止请求自行指定 user_id。本地开发和首版课堂演示使用测试账号，真实微信登录留待后续设计。预建 admin1、admin2，通过用户名和密码校验身份；登录凭据自签发起 24 小时有效，服务重启后需重新登录。凭据失效时返回 401；重新登录同一账号可读取原有资料。
 - 缺失值用 null；列表用空数组；未知营业、价格或忌口信息不得当作已满足。
 - HTTP 错误形状：`{"error":{"code":"...","message":"..."},"request_id":"..."}`。
 - 建议使用 400 输入无效、401 未认证、404 不存在或无权访问、409 会话冲突、503 服务不可用。无合格菜品属于业务结果，不是 HTTP 失败。
 
-## 4. 资料
+## 4. 登录与资料
+
+`POST /auth/login` 接收 JSON 字段 username、password。成功返回 200 和 access_token、token_type（Bearer）、expires_at（带时区时间）。账号或密码错误返回 401 invalid_credentials。后续请求通过 `Authorization: Bearer <access_token>` 传递凭据。资料接口对缺少、过期或重启前的凭据返回 401 unauthorized。登录及资料响应均带 Cache-Control: no-store。
 
 `GET /me/profile` 和 `PUT /me/profile`。PUT 整体保存用户输入，不由聊天自动修改。
 
@@ -72,15 +74,15 @@ PUT 请求示例：
 {"preferences_text":"喜欢辣和面食","restrictions_text":"不吃花生","profile_complete":true,"updated_at":"2026-10-30T16:00:00+08:00"}
 ```
 
-用户使用前填写两项，明确填写“无忌口”有效。profile_complete 仅表示完成填写，不表示所有忌口均已归一化或所有菜品已安全核验。原文保留，无法识别的忌口不能丢弃，推荐前必要时澄清。输入长度和空白校验上限在实施计划给出。
+用户使用前填写两项，明确填写“无忌口”有效。profile_complete 仅表示完成填写，不表示所有忌口均已归一化或所有菜品已安全核验。原文保留，无法识别的忌口不能丢弃，推荐前必要时澄清。两项各限 1–2000 个 Unicode 码点，纯空白或含 U+0000 的输入无效，保存时保留原文。PUT 拒绝未知字段；无效提交返回 400 invalid_input，保留原资料和更新时间。
 
 ## 5. 对话
 
 ### 5.1 会话与历史
 
-- `POST /conversations`：创建空会话，返回 conversation_id、created_at。
-- `GET /conversations`：列出当前用户的会话；分页规则待实施设计。
-- `GET /conversations/{id}/messages`：读取消息与原有卡片；历史分页规则待实施设计。
+- `POST /conversations`：用当前 Bearer 身份创建空会话，请求体可为空或 {}。成功返回 201 及 conversation_id、created_at、updated_at。
+- `GET /conversations`：仅列出当前账号的会话。按 created_at、conversation_id 倒序，limit 默认 20、范围 1–100；响应为 items 和 next_cursor。下一页传 cursor=next_cursor，末页为 null。其他账号或不存在的游标统一返回 400 invalid_cursor。身份失效返回 401。
+- `GET /conversations/{id}/messages`：读取该账号会话中的消息与原有卡片。按写入顺序从旧到新分页，limit 默认 20、范围 1–100，返回 items 与 next_cursor（末页 null）。游标使用上一页最后一条消息的 message_id；外部或未知游标返回 400 invalid_cursor。
 - `POST /conversations/{id}/messages`：发送消息并返回事件流。
 
 请求示例：
@@ -90,6 +92,8 @@ PUT 请求示例：
 ```
 
 同用户、同会话、同 client_message_id 用于防止重试重复提交；相同 ID 不同正文应拒绝。同一会话首版建议同一时刻只运行一轮，其余返回 409。断线后通过历史查询最终状态，不自动再启动一次 Agent；取消与超时规则在实施计划补齐。
+
+当前演示使用固定回复验证存储与传输。client_message_id 限 1–128 个 Unicode 码点，正文限 1–4000 个，二者均拒绝纯空白。编号完整值为 `.` 或 `..` 时返回 400 invalid_input，不创建轮次或消息。普通含点编号（如 `client.1`）有效，定位时按单个 URL 路径段编码。服务在同一事务内保存一轮和两条消息后，依次发送 accepted、result、done（status=completed）。连接写入失败后仍可按 client_message_id 查回已提交结果。固定回复阶段不产生对外可见的 pending 中间态；异步工具执行、失败收尾和重启恢复策略在接入 Agent 时实施。
 
 #### 请求定位与重复提交
 
@@ -235,6 +239,6 @@ PUT 是设置最终状态，重复相同值保持原 updated_at。前端同一�
 
 ## 9. 待冻结与实施入口
 
-本文路径、字段、SSE 细节、错误语义需负责人审阅。还需明确资料校验、测试账号会话协议、分页、取消和超时、持久化衔接，以及个人数据清空时日志保留范围。
+本文路径、字段、SSE 细节、错误语义需负责人审阅。还需明确分页、取消和超时、持久化衔接，以及个人数据清空时日志保留范围。
 
 审阅后按 writing-plans 形成新实施计划，覆盖目录、接口签名、依赖与验证。新仓库不沿用旧实施任务，需按本 spec 形成计划。本轮只准备仓库入口和 spec，不安装依赖、不连接服务器、不调用 API，不声称产品已实现或测试通过。

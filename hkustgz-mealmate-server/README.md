@@ -4,12 +4,14 @@ Go 后端工程。当前已实现 HTTP 服务入口和进程存活检查；后�
 
 ## 初始化本地演示账号
 
-在本目录执行。首次从空库开始时按顺序执行三个迁移；已有数据库只执行尚未应用的迁移。迁移 003 会保留有效资料，遇到旧库中的纯空白资料会中止，核实该行后再重试。
+在本目录执行。首次从空库开始时按顺序执行五个迁移；已有数据库只执行尚未应用的迁移。迁移 003 会保留有效资料，遇到旧库中的纯空白资料会中止，核实该行后再重试。
 
 ```sh
 sqlite3 -bail mealmate.db < migrations/001_menu.sql
 sqlite3 -bail mealmate.db < migrations/002_users.sql
 sqlite3 -bail mealmate.db < migrations/003_profile_whitespace.sql
+sqlite3 -bail mealmate.db < migrations/004_conversations.sql
+sqlite3 -bail mealmate.db < migrations/005_turns_messages.sql
 python3 scripts/init_demo_accounts.py --db mealmate.db
 ```
 
@@ -24,7 +26,7 @@ export MEALMATE_DB_PATH="./mealmate.db"
 go run ./cmd/server
 ```
 
-数据库路径必填；文件不存在或缺少四张业务表之一时，服务启动失败。相对路径从当前目录解析，每个 SQLite 连接都开启外键约束。
+数据库路径必填；文件不存在或缺少七张业务表之一时，服务启动失败。相对路径从当前目录解析，每个 SQLite 连接都开启外键约束。
 
 默认监听 `127.0.0.1:8080`：
 
@@ -65,6 +67,10 @@ CI 在 Linux 上执行以上检查。SQLite 驱动见 go.mod，模块校验和�
 - `internal/platform/httpserver/`：HTTP 路由与健康检查测试。
 - `specs/`：后端需求、模型、任务与测试设计。
 
-Rihan 负责用户业务，Jingxu 负责菜单与 Agent。可用 `GET /api/v1/foods/{id}` 获取当前菜品详情，例如 `curl http://127.0.0.1:8080/api/v1/foods/F_BF_059`。用户业务 HTTP 接口待接入。
+Rihan 负责用户业务，Jingxu 负责菜单与 Agent。可用 `GET /api/v1/foods/{id}` 获取当前菜品详情，例如 `curl http://127.0.0.1:8080/api/v1/foods/F_BF_059`。测试账号通过 `POST /api/v1/auth/login` 登录，将返回的 access_token 放入 Authorization: Bearer 请求头后，可使用 `GET /api/v1/me/profile` 和 `PUT /api/v1/me/profile`。
 
 开发依据：[共享 Spec](../docs/specs/开发-spec.md)、[开发分工](../docs/开发分工.md)、[后端 Specs](specs/README.md)。
+
+登录后使用同一个 Bearer 凭据调用 `POST /api/v1/conversations` 创建会话、`GET /api/v1/conversations?limit=20` 查看自己的会话列表。
+
+会话内 POST messages 需要 client_message_id 和 text，首次收到固定测试回复的 SSE；相同编号与正文重试时返回已存结果 JSON。GET messages 分页读回历史，GET requests/{client_message_id} 定位单轮。三个路径均位于 /api/v1/conversations/{id}/，要求会话所有者的 Bearer 凭据。

@@ -34,7 +34,7 @@ func TestDatabaseWithMigrations(t *testing.T) {
 	}
 	defer seed.Close()
 	ctx := context.Background()
-	for _, name := range []string{"001_menu.sql", "002_users.sql", "003_profile_whitespace.sql"} {
+	for _, name := range []string{"001_menu.sql", "002_users.sql", "003_profile_whitespace.sql", "004_conversations.sql", "005_turns_messages.sql"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", name))
 		if err != nil {
 			t.Fatal(err)

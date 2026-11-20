@@ -23,9 +23,9 @@
 | --- | --- | --- |
 | app_user | id、username、password_hash、created_at | id 主键，username 唯一 |
 | user_profile | user_id、preferences_text、restrictions_text、updated_at | user_id 同时为主键和指向 app_user.id 的外键 |
-| conversation | id、user_id、created_at、updated_at | user_id + updated_at 查询 |
-| conversation_turn | id、conversation_id、user_id、client_message_id、request_text、status、error_code、error_message、error_retryable | (user_id, conversation_id, client_message_id) 唯一 |
-| message | id、conversation_id、turn_id、role、text、result_json、created_at | 会话内稳定排序；一轮消息关联唯一策略待落实 |
+| conversation | id、user_id、created_at、updated_at | 按 user_id、created_at、id 建索引并稳定分页 |
+| conversation_turn | request_id、conversation_id、client_message_id、status、result_json、error_json | 归属经 conversation 校验；(conversation_id, client_message_id) 唯一；每会话最多一条 pending |
+| message | seq、id、request_id、role、text、created_at | 按 seq 排序；(request_id, role) 唯一，助手结果快照由轮次保存 |
 | restaurant | id、code、name、hours_json、closed_weekdays_json、active、sources_json | code 唯一，营业信息可缺失 |
 | food | id、code、restaurant_id、name、variants_json、tags_json、review_hold、active | code 唯一，餐厅外键；导入校验规格编号全局唯一 |
 | food_feedback | user_id、food_id、value、updated_at | (user_id, food_id) 唯一；liked/disliked/null 单一当前值 |

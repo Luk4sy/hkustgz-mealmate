@@ -2,7 +2,9 @@
 package httpserver
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 )
 
@@ -15,5 +17,17 @@ func NewHandler(db *sql.DB) http.Handler {
 	})
 	mux.HandleFunc("GET /api/v1/foods", foodSearch(db))
 	mux.HandleFunc("GET /api/v1/foods/{id}", foodDetail(db))
+	a := &accounts{db: db}
+	mux.HandleFunc("POST /api/v1/auth/login", a.login)
+	mux.HandleFunc("GET /api/v1/me/profile", a.profile)
+	mux.HandleFunc("PUT /api/v1/me/profile", a.profile)
+	mux.HandleFunc("GET /api/v1/conversations", a.conversations)
+	mux.HandleFunc("POST /api/v1/conversations", a.conversations)
+	a.registerMessageRoutes(mux)
 	return mux
+}
+
+func writeAPIError(w http.ResponseWriter, status int, code, message string) {
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"request_id": rand.Text(), "error": map[string]string{"code": code, "message": message}})
 }

@@ -1,7 +1,6 @@
 package httpserver
 
 import (
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -19,16 +18,11 @@ func foodDetail(db *sql.DB) http.HandlerFunc {
 			if errors.Is(err, sql.ErrNoRows) {
 				status, code, message = http.StatusNotFound, "food_not_found", "未找到这道菜"
 			}
-			writeFoodError(w, status, code, message)
+			writeAPIError(w, status, code, message)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(foodResponse(detail))
 	}
-}
-
-func writeFoodError(w http.ResponseWriter, status int, code, message string) {
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"request_id": rand.Text(), "error": map[string]string{"code": code, "message": message}})
 }
 
 func foodResponse(detail menu.Detail) map[string]any {
