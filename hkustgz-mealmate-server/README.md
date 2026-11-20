@@ -1,14 +1,30 @@
 # MealMate Server
 
-Go 后端工程。当前已实现 HTTP 服务入口和进程存活检查；后续在同一服务中接入 tRPC-Agent-Go、SQLite 与用户业务，不另建 Agent HTTP 服务。
+Go 后端工程。当前已实现 HTTP 服务入口和进程存活检查；后续在同一服务中接入 tRPC-Agent-Go 与用户业务，不另建 Agent HTTP 服务。
+
+## 初始化本地演示账号
+
+在本目录执行。首次从空库开始时按顺序执行三个迁移；已有数据库只执行尚未应用的迁移。迁移 003 会保留有效资料，遇到旧库中的纯空白资料会中止，核实该行后再重试。
+
+```sh
+sqlite3 -bail mealmate.db < migrations/001_menu.sql
+sqlite3 -bail mealmate.db < migrations/002_users.sql
+sqlite3 -bail mealmate.db < migrations/003_profile_whitespace.sql
+python3 scripts/init_demo_accounts.py --db mealmate.db
+```
+
+在隐藏输入提示处填写团队约定的演示密码。命令只创建缺少的 admin1、admin2，使用独立随机盐。重复运行会保留原账号 ID、凭据及资料。首次保存饮食资料时才创建 user_profile 记录。
 
 ## 本地启动
 
-需要 Go 1.27（建议安装该系列最新补丁版）。在本目录执行：
+需要 Go 1.27、CGO 和 C 编译器。先执行上述迁移，再在本目录运行：
 
 ```bash
+export MEALMATE_DB_PATH="./mealmate.db"
 go run ./cmd/server
 ```
+
+数据库路径必填；文件不存在或缺少四张业务表之一时，服务启动失败。相对路径从当前目录解析，每个 SQLite 连接都开启外键约束。
 
 默认监听 `127.0.0.1:8080`：
 
@@ -35,7 +51,7 @@ go test -race ./...
 go build -o bin/mealmate-server ./cmd/server
 ```
 
-CI 在 Linux 上执行以上检查。当前仅使用标准库，没有第三方依赖和 go.sum；首次接入 Agent 或 SQLite 驱动时再加入实际使用的依赖并提交 go.sum。
+CI 在 Linux 上执行以上检查。SQLite 驱动见 go.mod，模块校验和见 go.sum。
 
 ## 目录与协作
 
@@ -43,6 +59,6 @@ CI 在 Linux 上执行以上检查。当前仅使用标准库，没有第三方�
 - `internal/platform/httpserver/`：HTTP 路由与健康检查测试。
 - `specs/`：后端需求、模型、任务与测试设计。
 
-Rihan 负责用户业务，Jingxu 负责菜单与 Agent。尚未实现身份、资料、会话、菜单、反馈或数据库迁移。
+Rihan 负责用户业务，Jingxu 负责菜单与 Agent。菜单与用户业务 HTTP 接口待接入。
 
 开发依据：[共享 Spec](../docs/specs/开发-spec.md)、[开发分工](../docs/开发分工.md)、[后端 Specs](specs/README.md)。

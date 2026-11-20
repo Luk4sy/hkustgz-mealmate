@@ -10,31 +10,38 @@
 | Conversation | id、ownerID | 用户隔离；不同会话临时状态独立 |
 | Turn | requestID、clientMessageID、status、result | 幂等提交，pending 只进入一个终态 |
 | EffectiveConstraints | 预算、忌口、排除菜品、时间条件 | 由服务维护，工具漏传参数不能绕过 |
-| Food / Variant | 稳定 ID、restaurantID、规格、价格分、active | 一道菜可有多个规格；历史 ID 不复用 |
+| Food / Variant | 稳定 ID、restaurantID、规格、元价、active | 一道菜可有多个规格；历史 ID 不复用 |
 | RestrictionJudgment | foodID、term、三态、依据、模型版本 | 未知和缺失均不能判为不含 |
 | CardSnapshot | cardID、foodID、variantID、事实、理由、来源 | 发布后保留当时内容与顺序 |
 | Feedback / Choice | userID、foodID、动作、记录 ID | 反馈可撤销；选择独立保存 |
 
-领域对象无 SQLite、HTTP 或框架 tag；DTO 和存储映射在边界转换。价格域为整数分，导入时以十进制转换人民币元。
+领域对象无 SQLite、HTTP 或框架 tag；DTO 和存储映射在边界转换。价格域为人民币元（Go float64），导入时保留有效元价。
 
 ## 建议存储模型（SQLite）
 
 | 表 | 主要字段 | 约束/索引 |
 | --- | --- | --- |
-| app_user | id、openid、created_at | openid 唯一 |
-| user_profile | user_id、preferences_text、restrictions_text、updated_at | user_id 唯一且关联用户 |
+| app_user | id、username、password_hash、created_at | id 主键，username 唯一 |
+| user_profile | user_id、preferences_text、restrictions_text、updated_at | user_id 同时为主键和指向 app_user.id 的外键 |
 | conversation | id、user_id、created_at、updated_at | user_id + updated_at 查询 |
 | conversation_turn | id、conversation_id、user_id、client_message_id、request_text、status、error_code、error_message、error_retryable | (user_id, conversation_id, client_message_id) 唯一 |
 | message | id、conversation_id、turn_id、role、text、result_json、created_at | 会话内稳定排序；一轮消息关联唯一策略待落实 |
-| restaurant | id、code、name、location、opening_rules、active、source | code 唯一，营业信息可缺失 |
-| food | id、code、restaurant_id、name、category、image_url、active | code 唯一，餐厅外键 |
-| variant | id、code、food_id、name、price_cents、active | code 唯一，菜品外键；未知价格可空 |
-| food_tag / restriction_judgment | food_id、标签/忌口项、值、origin、evidence、version | 核验与推断区分，保存依据 |
+| restaurant | id、code、name、hours_json、closed_weekdays_json、active、sources_json | code 唯一，营业信息可缺失 |
+| food | id、code、restaurant_id、name、variants_json、tags_json、review_hold、active | code 唯一，餐厅外键；导入校验规格编号全局唯一 |
 | food_feedback | user_id、food_id、value、updated_at | (user_id, food_id) 唯一；liked/disliked/null 单一当前值 |
 | meal_choice | id、user_id、client_choice_id、food_id、variant_id、created_at、deleted_at | (user_id, client_choice_id) 唯一；删除保留幂等记录 |
 | action_record | request_id、tool、status、duration、usage、error | 记录动作概要与成本，不记录私密推理 |
 
 时间格式与时区转换一致；状态存可校验的文本枚举。仅按真实需求设审计字段，SQLite 使用自己的迁移语法。软删除、外键删除和用户清空规则在迁移前冻结。
+
+## 账号与资料的存储约定
+
+两张表的上述字段均为必填 TEXT。id 为稳定用户编号；username 为预先分配的测试账号名；created_at 和 updated_at 由服务端生成，使用带时区的 RFC3339 时间。本地和课堂演示预建 admin1、admin2，以用户名和密码登录。password_hash 保存 PBKDF2-HMAC-SHA256 结果，编码为 pbkdf2_sha256$迭代次数$盐的十六进制$摘要的十六进制，使用每个账号独立生成的 16 字节随机盐、600000 次迭代和 32 字节摘要。账号名不授予额外权限。
+
+- 创建测试账号时只写 app_user。一个账号可以暂时没有资料，首次成功保存后恰有一条 user_profile。
+- GET 和 PUT 均从认证上下文取得 user_id。PUT 应按 Unicode White_Space 校验两项原文均非空白（Go 可用 strings.TrimSpace 判断），判空后仍保存用户原文，首次插入、以后按 user_id 更新，同次写入 updated_at。无效提交保留原资料和时间。
+- “无忌口”是有效输入。读取时依据完整资料行是否存在生成 profile_complete。聊天里的当餐预算和临时偏好留在该轮对话中。
+- 验收覆盖新账号读取、首次填写、重复修改后行数仍为一、空白提交保留旧值，以及两个测试账号互相隔离。
 
 ## 事务与恢复
 
@@ -53,3 +60,5 @@
 conversation_turn 还需持久化 request_id；消息经 turn_id 输出 request_id、client_message_id。错误三字段随失败终态一致提交。定位按用户、会话和客户端ID查询，返回两条消息ID、状态、result/error。同 ID 查重先于会话忙碌检查，已存在请求返回 JSON 原状态，不再次执行。
 
 相同反馈 PUT 保留原 updated_at；选择以 (user_id, client_choice_id) 唯一，删除后原 ID 创建返回 choice_deleted，不复活。用户清空时幂等记录的删除依隐私规则确定，不要求无限保留。
+
+菜单字段与导入验收见[菜单存储设计](../../../docs/superpowers/specs/2026-11-20-menu-storage-design.md)。

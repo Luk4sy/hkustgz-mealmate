@@ -10,11 +10,11 @@
 | Conversation / Message | conversationID、orderedMessages、historyStatus | 以服务端消息 ID 去重，保留时间与顺序 |
 | progress | activeAction | 仅是动作提示，不对应固定步骤百分比 |
 | result | resultKind、cards、alternatives、partial、warnings、sources | 四类业务结果保持区别，备选单独展示 |
-| CardSnapshot | cardID、messageID、foodID、variantID、displayPrice | 价格分转元只作格式化，null 保持未知 |
+| CardSnapshot | cardID、messageID、foodID、variantID、displayPrice | 元价按两位小数格式化，null 保持未知 |
 | FoodDetail | currentDetail、detailStatus | 当前详情与历史卡片分别保存 |
 | Feedback / Choice | confirmedState、pendingAction、error | 以 foodID 关联反馈，不使用卡片序号作为菜品 ID |
 
-传输类型与业务视图分开转换；不把 price_cents 改成带人民币符号的字符串传回后端。来源通过 source_id 对应消息 sources，找不到来源时显示缺失而不编造链接。
+传输类型与业务视图分开转换；不把 price_yuan 改成带人民币符号的字符串传回后端。来源通过 source_id 对应消息 sources，找不到来源时显示缺失而不编造链接。
 
 ## 对话请求状态
 

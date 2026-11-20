@@ -1,0 +1,91 @@
+// Package menu reads menu facts and checks recommendation constraints.
+package menu
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+)
+
+type Variant struct {
+	ID        string   `json:"variant_id"`
+	Name      *string  `json:"name"`
+	PriceYuan *float64 `json:"price_yuan"`
+	Active    bool     `json:"active"`
+}
+
+type Detail struct {
+	ID, Name, RestaurantID, RestaurantName string
+	Active, RestaurantActive, ReviewHold   bool
+	Variants                               []Variant
+	FoodSources, RestaurantSources         json.RawMessage
+}
+
+//go:embed detail.sql
+var detailQuery string
+
+// ReadDetail returns stored facts even for inactive items. A missing ID returns sql.ErrNoRows.
+func ReadDetail(ctx context.Context, db *sql.DB, id string) (Detail, error) {
+	if err := ctx.Err(); err != nil {
+		return Detail{}, err
+	}
+	var d Detail
+	var variants, foodSources, restaurantSources string
+	err := db.QueryRowContext(ctx, detailQuery, id).Scan(&d.ID, &d.Name, &d.RestaurantID, &d.RestaurantName,
+		&d.Active, &d.RestaurantActive, &d.ReviewHold, &variants, &foodSources, &restaurantSources)
+	if err != nil {
+		return Detail{}, err
+	}
+	if err := json.Unmarshal([]byte(variants), &d.Variants); err != nil {
+		return Detail{}, fmt.Errorf("food %s variants: %w", id, err)
+	}
+	d.FoodSources = json.RawMessage(foodSources)
+	d.RestaurantSources = json.RawMessage(restaurantSources)
+	return d, nil
+}
+
+// fen converts the shortest round-trip decimal representation without binary multiplication.
+func fen(yuan float64) (int64, error) {
+	if yuan < 0 || math.IsNaN(yuan) || math.IsInf(yuan, 0) {
+		return 0, fmt.Errorf("invalid yuan amount: %v", yuan)
+	}
+	if yuan == 0 {
+		return 0, nil
+	}
+	whole, fraction, _ := strings.Cut(strconv.FormatFloat(yuan, 'f', -1, 64), ".")
+	if len(fraction) > 2 {
+		return 0, fmt.Errorf("price has more than two decimal places: %v", yuan)
+	}
+	return strconv.ParseInt(whole+fraction+strings.Repeat("0", 2-len(fraction)), 10, 64)
+}
+
+// VariantsWithinBudget checks listing status and price only. Opening hours and
+// dietary restrictions must be checked before publishing a recommendation.
+func (d Detail) VariantsWithinBudget(yuan float64) ([]Variant, error) {
+	budget, err := fen(yuan)
+	if err != nil {
+		return nil, err
+	}
+	matches := []Variant{}
+	if !d.Active || !d.RestaurantActive || d.ReviewHold {
+		return matches, nil
+	}
+	for _, v := range d.Variants {
+		if !v.Active || v.PriceYuan == nil {
+			continue
+		}
+		price, err := fen(*v.PriceYuan)
+		if err != nil {
+			return nil, fmt.Errorf("variant %s: %w", v.ID, err)
+		}
+		if price <= budget {
+			matches = append(matches, v)
+		}
+	}
+	return matches, nil
+}

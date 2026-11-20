@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/platform/httpserver"
+	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/platform/store"
 )
 
 func main() {
@@ -27,6 +28,11 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	db, err := store.Open(ctx, os.Getenv("MEALMATE_DB_PATH"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           httpserver.NewHandler(),
