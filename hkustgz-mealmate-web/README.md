@@ -1,6 +1,6 @@
 # MealMate Web
 
-Taro 4.3.1 + React 18 + TypeScript 微信小程序。当前提供开发预览页和后端连接检查；资料、对话和推荐卡片按 specs 后续实现。
+目标为 React + TypeScript + Vite 网页。DSH 按 [Web 前端任务](specs/design/tasks.md) 迁移本目录，并在迁移提交中更新运行说明。下列命令对应当前尚可运行的 Taro 骨架。
 
 ## 安装与运行
 
@@ -46,6 +46,6 @@ npm run build:weapp
 - `src/services/`：平台请求适配、健康契约与单元测试。
 - `specs/`：前端需求、状态、任务与测试设计。
 
-Jingxu 负责页面设计，Rihan 负责实现与接口对接。
+Jingxu 负责页面设计验收，DSH 负责 Web 前端实现与接口对接。
 
 开发依据：[共享 Spec](../docs/specs/开发-spec.md)、[开发分工](../docs/开发分工.md)、[前端 Specs](specs/README.md)。

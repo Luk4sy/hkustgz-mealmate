@@ -4,6 +4,8 @@
 
 ## 三个检查作业
 
+下表记录当前工作流。DSH 迁移前端时将第三个作业切换为 React Web 类型检查、单元测试、Vite 生产构建和 dist/index.html 及其静态资源检查，并同步本页命令。
+
 | 作业 | 内容 | 超时 |
 | --- | --- | --- |
 | Repository checks | 文档检查器测试、本地文件链接、JSON 示例、代码围栏、Git 全树空白检查 | 10 分钟 |
@@ -42,7 +44,7 @@ npm test
 npm run build:weapp
 ```
 
-本地空白检查使用已跟踪的工作区内容，CI 检查提交 HEAD。两端环境与启动说明见 [后端 README](../hkustgz-mealmate-server/README.md) 和 [小程序 README](../hkustgz-mealmate-web/README.md)。
+本地空白检查使用已跟踪的工作区内容，CI 检查提交 HEAD。两端环境与启动说明见 [后端 README](../hkustgz-mealmate-server/README.md) 和 [前端 README](../hkustgz-mealmate-web/README.md)。
 
 ## 查看结果
 
