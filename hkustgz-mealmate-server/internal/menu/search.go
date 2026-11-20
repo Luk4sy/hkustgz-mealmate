@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -77,7 +79,6 @@ func SearchOpenWithinBudget(ctx context.Context, db *sql.DB, keyword string, at 
 		return nil, err
 	}
 	local := at.In(zone)
-	keyword = strings.TrimSpace(keyword)
 	rows, err := db.QueryContext(ctx, detailQuery+`
  WHERE r.active=1 AND f.active=1 AND f.review_hold=0 AND (
    ?1='' OR instr(lower(f.name),lower(?1))>0
@@ -120,4 +121,25 @@ func SearchOpenWithinBudget(ctx context.Context, db *sql.DB, keyword string, at 
 		return nil, err
 	}
 	return results, nil
+}
+
+var yuanDecimal = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,2})?$`)
+
+// ParseBudgetYuan accepts nonnegative decimal yuan amounts exactly representable
+// by the same conversion used for menu budget comparisons.
+func ParseBudgetYuan(s string) (float64, bool) {
+	if !yuanDecimal.MatchString(s) {
+		return 0, false
+	}
+	whole, fraction, _ := strings.Cut(s, ".")
+	cents, err := strconv.ParseInt(whole+fraction+strings.Repeat("0", 2-len(fraction)), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	yuan, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	roundtrip, err := fen(yuan)
+	return yuan, err == nil && roundtrip == cents
 }

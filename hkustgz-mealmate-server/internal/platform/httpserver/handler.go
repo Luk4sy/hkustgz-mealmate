@@ -13,6 +13,7 @@ func NewHandler(db *sql.DB) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok","service":"mealmate-server"}`))
 	})
+	mux.HandleFunc("GET /api/v1/foods", foodSearch(db))
 	mux.HandleFunc("GET /api/v1/foods/{id}", foodDetail(db))
 	return mux
 }

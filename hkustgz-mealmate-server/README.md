@@ -42,6 +42,12 @@ MEALMATE_HTTP_ADDR=0.0.0.0:8080 go run ./cmd/server
 
 此配置可用于局域网真机联调。收到 SIGINT / SIGTERM 后，服务最多等待 10 秒完成已有请求再退出。当前 HTTP 写超时为 15 秒，接入 SSE 时需按对话执行时限重新配置。
 
+查询周五中午 15 元以内含“饭”的菜，使用 URL 编码保留时区中的加号：
+
+```sh
+curl -G 'http://127.0.0.1:8080/api/v1/foods' --data-urlencode 'q=饭' --data-urlencode 'budget_yuan=15' --data-urlencode 'at=2026-11-20T12:00:00+08:00'
+```
+
 ## 检查与构建
 
 ```bash

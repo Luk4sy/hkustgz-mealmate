@@ -176,6 +176,12 @@ card_id 在所属 assistant_message_id 内唯一；请求结果与历史均携�
 
 `GET /foods/{id}` 返回菜品、餐厅、全部有效规格、标签及来源，包含未知值。详情返回当前 food_id、food_name、restaurant_id、restaurant_name、location、category、image_url、currency、active、restaurant_active、review_hold、variants、tags、sources。下架菜品仍返回 200 和 active=false，页面显示“已下架”。variants 仅列自身仍有效的规格；整道菜能否推荐还受上下架等条件约束。详情读取不会更新历史消息中保存的价格。未知编号返回 404 food_not_found，存储读取失败返回 503 menu_unavailable。反馈为菜品级，购买价格绑定规格。
 
+### 菜单搜索
+
+`GET /api/v1/foods` 返回符合关键词、营业时间和预算的当前菜品候选。q 为可选字面子串，匹配菜名、别名和标签；省略或空串匹配全部，空格（含首尾空格）作为普通字符参与匹配。budget_yuan 必填，接受非负十进制元价，最多两位小数，须可准确转换为整数分。at 可选，使用带时区的 RFC3339 时间，缺省取服务端当前时间，按上海时间判断营业。
+
+成功返回 200 和 items 数组，元素沿用详情字段，variants 只含符合预算的启用规格。候选按餐厅 ID、菜品 ID 稳定排序，零匹配返回 {"items":[]}。未确认营业、停用、暂缓或所有规格均不合格的菜品均排除。参数无效返回 400 invalid_query，读取失败返回 503 menu_unavailable。此查询尚未应用个人忌口与反馈。
+
 ### 6.1 反馈与选择记录契约
 
 以下路径均使用 `/api/v1` 前缀。所有归属从认证上下文获取，菜品状态不从前端信任。反馈采用单一当前值 liked/disliked/null；设置 liked 替换 disliked，反之亦然，null 表示撤销，不恢复更早的反馈。
