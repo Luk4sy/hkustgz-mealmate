@@ -49,11 +49,8 @@ func LookupTurn(ctx context.Context, db *sql.DB, owner, id, client string) (Turn
 	return t, err
 }
 
-const demoText = "测试回复：你的消息已保存。"
-const demoResult = `{"kind":"answer","text":"` + demoText + `","cards":[],"alternatives":[],"partial":false,"warnings":[],"sources":[]}`
-
-// SubmitDemo commits the fixed reply before emitting events. It never calls a model.
-func SubmitDemo(ctx context.Context, db *sql.DB, owner, id, client, text string) (Turn, bool, error) {
+// Accept reserves a pending turn and both message IDs before executing it.
+func Accept(ctx context.Context, db *sql.DB, owner, id, client, text string) (Turn, bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return Turn{}, false, err
@@ -88,12 +85,12 @@ func SubmitDemo(ctx context.Context, db *sql.DB, owner, id, client, text string)
 	if pending {
 		return Turn{}, false, ErrBusy
 	}
-	t := Turn{ClientID: client, RequestID: rand.Text(), UserMessage: rand.Text(), AssistantMessage: rand.Text(), Status: "completed", Result: json.RawMessage(demoResult)}
+	t := Turn{ClientID: client, RequestID: rand.Text(), UserMessage: rand.Text(), AssistantMessage: rand.Text(), Status: "pending"}
 	stamp := time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
-	if _, err = tx.ExecContext(ctx, "INSERT INTO conversation_turn(request_id,conversation_id,client_message_id,status,result_json) VALUES(?,?,?,'completed',?)", t.RequestID, id, client, demoResult); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO conversation_turn(request_id,conversation_id,client_message_id,status) VALUES(?,?,?,'pending')", t.RequestID, id, client); err != nil {
 		return Turn{}, false, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO message(id,request_id,role,text,created_at) VALUES(?,?,'user',?,?),(?,?,'assistant',?,?)`, t.UserMessage, t.RequestID, text, stamp, t.AssistantMessage, t.RequestID, demoText, stamp); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO message(id,request_id,role,text,created_at) VALUES(?,?,'user',?,?),(?,?,'assistant',?,?)`, t.UserMessage, t.RequestID, text, stamp, t.AssistantMessage, t.RequestID, "", stamp); err != nil {
 		return Turn{}, false, err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE conversation SET updated_at=? WHERE id=?", stamp, id); err != nil {

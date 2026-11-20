@@ -8,7 +8,8 @@
 | --- | --- | --- |
 | Profile | savedProfile、profileDraft、saveStatus | 编辑草稿与已保存值分离，失败不清空 |
 | Conversation / Message | conversationID、orderedMessages、historyStatus | 以服务端消息 ID 去重，保留时间与顺序 |
-| progress | activeAction | 仅是动作提示，不对应固定步骤百分比 |
+| progress | processSummary | 每轮独立保存有序的动作摘要，支持折叠 |
+| text_delta | draftAnswer | 保留空白、顺序追加；收到终态后清理，历史读取使用已存结果 |
 | result | resultKind、cards、alternatives、partial、warnings、sources | 四类业务结果保持区别，备选单独展示 |
 | CardSnapshot | cardID、messageID、foodID、variantID、displayPrice | 元价按两位小数格式化，null 保持未知 |
 | FoodDetail | currentDetail、detailStatus | 当前详情与历史卡片分别保存 |

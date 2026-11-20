@@ -1,6 +1,6 @@
 # MealMate Server
 
-Go 后端工程。当前已实现 HTTP 服务入口和进程存活检查；后续在同一服务中接入 tRPC-Agent-Go 与用户业务，不另建 Agent HTTP 服务。
+Go 后端工程。同一服务提供用户业务、菜单查询和单轮推荐。通过运行模式选择固定回复、本地菜单基线或 tRPC-Agent-Go 的模型选菜。
 
 ## 初始化本地演示账号
 
@@ -44,7 +44,7 @@ curl http://127.0.0.1:8080/healthz
 MEALMATE_HTTP_ADDR=0.0.0.0:8080 go run ./cmd/server
 ```
 
-此配置可用于局域网真机联调。收到 SIGINT / SIGTERM 后，服务最多等待 10 秒完成已有请求再退出。当前 HTTP 写超时为 15 秒，接入 SSE 时需按对话执行时限重新配置。
+此配置可用于局域网真机联调。收到 SIGINT / SIGTERM 后，服务最多等待 10 秒完成已有请求再退出。轮次执行时限为 30 秒，执行器须响应 context 取消；HTTP 写超时为 45 秒。每个 SQLite 文件由一个服务实例使用。启动接收请求前，遗留 pending 轮次转为可重试的 server_interrupted，重新登录可查看原结果或错误。
 
 查询周五中午 15 元以内含“饭”的菜，使用 URL 编码保留时区中的加号：
 
@@ -76,3 +76,25 @@ Rihan 负责用户业务，Jingxu 负责菜单与 Agent。可用 `GET /api/v1/fo
 登录后使用同一个 Bearer 凭据调用 `POST /api/v1/conversations` 创建会话、`GET /api/v1/conversations?limit=20` 查看自己的会话列表。
 
 会话内 POST messages 需要 client_message_id 和 text，首次收到固定测试回复的 SSE；相同编号与正文重试时返回已存结果 JSON。GET messages 分页读回历史，GET requests/{client_message_id} 定位单轮。三个路径均位于 /api/v1/conversations/{id}/，要求会话所有者的 Bearer 凭据。
+
+首次发送消息会启动一个服务进程内的后台任务。客户端先收到 accepted，保持 SSE 连接可收到终态；断线后通过原编号定位。正常停服先停止受理并取消在途执行，等待任务保存状态后再关闭数据库。
+
+## 单轮菜单推荐
+
+在执行完 001–007 迁移、已导入菜单的数据库上启动。用测试账号登录，在资料页填写口味并明确填写忌口。可在同一个消息接口测试“午饭 15 元以内吃什么”和“今天中午吃什么”。
+
+| MEALMATE_AGENT_MODE | 服务行为 |
+| --- | --- |
+| demo（默认） | 固定 answer，供传输与恢复测试 |
+| menu | 离线可用，查询 SQLite，按候选顺序取最多三道，提供固定流程评测基线 |
+| deepseek | 使用 tRPC-Agent-Go v1.11.2 的 LLM Agent 和 search_menu 工具选取规格；需在服务端设置 DEEPSEEK_API_KEY 和 MEALMATE_MODEL |
+
+本地使用示例（从后端目录执行）：
+
+```sh
+MEALMATE_AGENT_MODE=menu MEALMATE_DB_PATH=./mealmate.db go run ./cmd/server
+```
+
+模型模式将本轮请求、用户填写的口味偏好以及过滤后的候选名称、餐厅、规格编号、价格传给配置的 DeepSeek 模型。模型输出规格编号；Go 重新查询资料和菜单、核对所选规格、组装来源与卡片，随后发送正文增量并保存最终快照。推荐目标为三道；复核后所选数量不足时，使用最新候选重选一次。仍少选则返回可重试错误。确实只有一或两道合格时返回全部，并在 warnings 中说明数量不足的原因。模型格式错误、未使用菜单工具或输出候选范围之外的编号，轮次以错误收尾。
+
+本阶段支持今天的一餐、可选十进制元预算和饭/面关键词。明确早餐、午餐、晚餐时按校园本地 08:00、12:00、18:00 查询，其他已识别问法用当前时间。含未支持条件的请求返回澄清。每道菜取一个有效规格，优先已知最低价；喜欢的菜优先进入最多 36 道的候选窗口。当前已核对的说明按句流式发送，多轮指代及模型撰写理由留待后续验收。

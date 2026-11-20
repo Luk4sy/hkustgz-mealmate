@@ -3,6 +3,7 @@ package httpserver
 import (
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -48,7 +49,11 @@ func seedAccountsDB(t *testing.T, path string) *sql.DB {
 
 func newTestAPI(t *testing.T, db *sql.DB) (apiRequest, func(string) string) {
 	t.Helper()
-	mux := NewHandler(db)
+	return testClient(t, NewHandler(db))
+}
+
+func testClient(t *testing.T, mux http.Handler) (apiRequest, func(string) string) {
+	t.Helper()
 	request := func(method, path, token, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -127,7 +132,7 @@ func TestFixedReplyRoundTrip(t *testing.T) {
 		if strings.HasPrefix(w.Header().Get("Content-Type"), "text/event-stream") {
 			streams++
 			frames := strings.Split(strings.TrimSuffix(w.Body.String(), "\n\n"), "\n\n")
-			events := []string{"accepted", "result", "done"}
+			events := []string{"accepted", "progress", "text_delta", "text_delta", "result", "done"}
 			if len(frames) != len(events) {
 				t.Fatalf("SSE frames: %q", frames)
 			}
@@ -163,7 +168,15 @@ func TestFixedReplyRoundTrip(t *testing.T) {
 			t.Fatalf("accepted %s differs from lookup", key)
 		}
 	}
-	if !reflect.DeepEqual(payloads[1], turn["result"]) || payloads[2]["status"] != "completed" {
+	draft := ""
+	for _, delta := range payloads[2:4] {
+		fragment, ok := delta["text"].(string)
+		if !ok || fragment == "" {
+			t.Fatal(delta)
+		}
+		draft += fragment
+	}
+	if payloads[1]["text"] != "已记录这条消息，正在生成测试回复。" || draft != payloads[4]["text"] || !reflect.DeepEqual(payloads[4], turn["result"]) || payloads[5]["status"] != "completed" {
 		t.Fatal("SSE result or terminal status differs from lookup")
 	}
 	retry := call("POST", "messages", alice, body)

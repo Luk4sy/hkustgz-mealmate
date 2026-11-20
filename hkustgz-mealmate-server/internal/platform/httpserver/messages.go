@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
 	"net/http"
 	"net/url"
 	"strings"
+
 	"unicode/utf8"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/conversation"
@@ -84,16 +86,17 @@ func (a *accounts) sendMessage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 400, "invalid_input", "请提供消息编号和正文，正文最多 4000 字")
 		return
 	}
-	t, fresh, err := conversation.SubmitDemo(r.Context(), a.db, owner, r.PathValue("id"), input.Client, input.Text)
+	t, updates, err := a.turns.submit(r.Context(), owner, r.PathValue("id"), input.Client, input.Text)
 	if err != nil {
 		turnError(w, err)
 		return
 	}
-	if !fresh {
+	if updates == nil {
 		_ = json.NewEncoder(w).Encode(t)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Accel-Buffering", "no")
 	send := func(name string, data any) error {
 		b, err := json.Marshal(data)
 		if err != nil {
@@ -107,8 +110,34 @@ func (a *accounts) sendMessage(w http.ResponseWriter, r *http.Request) {
 	if err := send("accepted", map[string]string{"request_id": t.RequestID, "user_message_id": t.UserMessage, "assistant_message_id": t.AssistantMessage}); err != nil {
 		return
 	}
-	if err := send("result", t.Result); err != nil {
+stream:
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case update, ok := <-updates:
+			if !ok {
+				break stream
+			}
+			if err := send(update.Name, update); err != nil {
+				return
+			}
+		}
+	}
+	// Stream only a committed terminal state; lookup and history expose the same data.
+	t, err = conversation.LookupTurn(r.Context(), a.db, owner, r.PathValue("id"), input.Client)
+	if err != nil {
 		return
 	}
-	_ = send("done", map[string]string{"status": t.Status})
+	switch t.Status {
+	case "completed":
+		err = send("result", t.Result)
+	case "failed":
+		err = send("error", t.Error)
+	default:
+		return
+	}
+	if err == nil {
+		_ = send("done", map[string]string{"status": t.Status})
+	}
 }

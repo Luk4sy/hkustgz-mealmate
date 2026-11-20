@@ -13,6 +13,7 @@ import (
 )
 
 type accounts struct {
+	turns    *turnExecutor
 	db       *sql.DB
 	sessions user.Sessions
 }

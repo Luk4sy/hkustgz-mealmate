@@ -84,19 +84,29 @@ func (d Detail) VariantsWithinBudget(yuan float64) ([]Variant, error) {
 	if err != nil {
 		return nil, err
 	}
+	return d.matchingVariants(&budget)
+}
+
+func (d Detail) matchingVariants(maxFen *int64) ([]Variant, error) {
 	matches := []Variant{}
 	if !d.Active || !d.RestaurantActive || d.ReviewHold {
 		return matches, nil
 	}
 	for _, v := range d.Variants {
-		if !v.Active || v.PriceYuan == nil {
+		if !v.Active {
+			continue
+		}
+		if v.PriceYuan == nil {
+			if maxFen == nil {
+				matches = append(matches, v)
+			}
 			continue
 		}
 		price, err := fen(*v.PriceYuan)
 		if err != nil {
 			return nil, fmt.Errorf("variant %s: %w", v.ID, err)
 		}
-		if price <= budget {
+		if maxFen == nil || price <= *maxFen {
 			matches = append(matches, v)
 		}
 	}

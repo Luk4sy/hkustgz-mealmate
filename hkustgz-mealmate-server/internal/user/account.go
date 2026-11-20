@@ -51,7 +51,11 @@ type Profile struct {
 	UpdatedAt    *string `json:"updated_at"`
 }
 
-func ReadProfile(ctx context.Context, db *sql.DB, id string) (Profile, error) {
+type profileReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func ReadProfile(ctx context.Context, db profileReader, id string) (Profile, error) {
 	var p Profile
 	err := db.QueryRowContext(ctx, "SELECT preferences_text,restrictions_text,updated_at FROM user_profile WHERE user_id=?", id).Scan(&p.Preferences, &p.Restrictions, &p.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {

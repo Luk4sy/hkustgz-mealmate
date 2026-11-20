@@ -6,10 +6,24 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+
+	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/agent"
 )
 
-// NewHandler wires the liveness and menu endpoints to the shared database.
-func NewHandler(db *sql.DB) http.Handler {
+// Handler owns the background work started by its routes.
+type Handler struct {
+	http.Handler
+	turns *turnExecutor
+}
+
+// Close stops admission and waits for running turns to persist their outcome.
+func (h *Handler) Close() { h.turns.close() }
+
+func NewHandler(db *sql.DB) *Handler {
+	return NewHandlerWithRunner(db, agent.FixedReply)
+}
+
+func NewHandlerWithRunner(db *sql.DB, run agent.Runner) *Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -17,7 +31,8 @@ func NewHandler(db *sql.DB) http.Handler {
 	})
 	mux.HandleFunc("GET /api/v1/foods", foodSearch(db))
 	mux.HandleFunc("GET /api/v1/foods/{id}", foodDetail(db))
-	a := &accounts{db: db}
+	turns := newTurnExecutor(db, run)
+	a := &accounts{db: db, turns: turns}
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("GET /api/v1/me/profile", a.profile)
 	mux.HandleFunc("PUT /api/v1/me/profile", a.profile)
@@ -29,7 +44,7 @@ func NewHandler(db *sql.DB) http.Handler {
 	mux.HandleFunc("GET /api/v1/me/meal-choices/{id}", a.mealChoices)
 	mux.HandleFunc("DELETE /api/v1/me/meal-choices/{id}", a.mealChoices)
 	a.registerMessageRoutes(mux)
-	return mux
+	return &Handler{Handler: mux, turns: turns}
 }
 
 func writeAPIError(w http.ResponseWriter, status int, code, message string) {

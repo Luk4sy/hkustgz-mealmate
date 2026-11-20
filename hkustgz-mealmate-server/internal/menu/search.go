@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/user"
 )
 
 type openingState string
@@ -71,22 +73,101 @@ func openingAt(local time.Time, hours, closedDays string) (openingState, error) 
 // SearchOpenWithinBudget returns menu candidates with only qualifying variants.
 // Callers apply personal exclusions and dietary restrictions before recommending.
 func SearchOpenWithinBudget(ctx context.Context, db *sql.DB, keyword string, at time.Time, budgetYuan float64) ([]Detail, error) {
-	if _, err := fen(budgetYuan); err != nil {
-		return nil, err
+	return SearchOpen(ctx, db, keyword, at, &budgetYuan)
+}
+
+// SearchOpen applies opening hours and an optional maximum. A nil maximum
+// admits active variants with unknown prices; zero is an actual budget.
+func SearchOpen(ctx context.Context, db *sql.DB, keyword string, at time.Time, budgetYuan *float64) ([]Detail, error) {
+	return searchOpen(ctx, db, keyword, at, budgetYuan, "")
+}
+
+type CandidateStatus string
+
+const (
+	CandidatesReady          CandidateStatus = "ready"
+	ProfileRequired          CandidateStatus = "profile_required"
+	RestrictionCheckRequired CandidateStatus = "restriction_check_required"
+)
+
+type PersonalCandidates struct {
+	Status           CandidateStatus
+	Items            []Detail
+	PreferencesText  string
+	RestrictionsText string
+}
+
+// SearchOpenForUser reads profile and feedback from the same SQLite snapshot.
+// Until verified per-food judgments are available, a stated restriction leaves
+// no publishable candidates. Keep the original text for checks or clarification.
+func SearchOpenForUser(ctx context.Context, db *sql.DB, owner, keyword string, at time.Time, budgetYuan *float64) (PersonalCandidates, error) {
+	if strings.TrimSpace(owner) == "" {
+		return PersonalCandidates{}, fmt.Errorf("menu candidate search requires a user ID")
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return PersonalCandidates{}, err
+	}
+	defer tx.Rollback()
+	profile, err := user.ReadProfile(ctx, tx, owner)
+	if err != nil {
+		return PersonalCandidates{}, err
+	}
+	result := PersonalCandidates{Items: []Detail{}, Status: ProfileRequired}
+	if !profile.Complete || profile.Restrictions == nil || strings.TrimSpace(*profile.Restrictions) == "" {
+		return result, nil
+	}
+	result.PreferencesText = *profile.Preferences
+	result.RestrictionsText = *profile.Restrictions
+	if strings.TrimSpace(result.RestrictionsText) != "无忌口" {
+		result.Status = RestrictionCheckRequired
+		return result, nil
+	}
+	result.Items, err = searchOpen(ctx, tx, keyword, at, budgetYuan, owner)
+	if err != nil {
+		return PersonalCandidates{}, err
+	}
+	result.Status = CandidatesReady
+	return result, nil
+}
+
+type menuReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func searchOpen(ctx context.Context, db menuReader, keyword string, at time.Time, budgetYuan *float64, owner string) ([]Detail, error) {
+	var maxFen *int64
+	if budgetYuan != nil {
+		cents, err := fen(*budgetYuan)
+		if err != nil {
+			return nil, err
+		}
+		maxFen = &cents
 	}
 	zone, err := time.LoadLocation("Asia/Shanghai")
 	if err != nil {
 		return nil, err
 	}
 	local := at.In(zone)
-	rows, err := db.QueryContext(ctx, detailQuery+`
+	query := detailQuery + `
  WHERE r.active=1 AND f.active=1 AND f.review_hold=0 AND (
    ?1='' OR instr(lower(f.name),lower(?1))>0
    OR EXISTS (SELECT 1 FROM json_each(f.aliases_json) a WHERE instr(lower(a.value),lower(?1))>0)
    OR EXISTS (SELECT 1 FROM json_each(f.tags_json) t WHERE instr(lower(
       CASE t.type WHEN 'text' THEN t.value WHEN 'object' THEN json_extract(t.value,'$.tag') END
    ),lower(?1))>0)
- ) ORDER BY r.id,f.id`, keyword)
+ )`
+	args := []any{keyword}
+	if owner != "" {
+		query += ` AND NOT EXISTS (SELECT 1 FROM food_feedback ff WHERE ff.user_id=?2 AND ff.food_id=f.id AND ff.value='disliked')`
+		args = append(args, owner)
+	}
+	if owner != "" {
+		query += ` ORDER BY EXISTS (SELECT 1 FROM food_feedback ff WHERE ff.user_id=?2 AND ff.food_id=f.id AND ff.value='liked') DESC,r.id,f.id`
+	} else {
+		query += " ORDER BY r.id,f.id"
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +190,7 @@ func SearchOpenWithinBudget(ctx context.Context, db *sql.DB, keyword string, at 
 		if state != openNow {
 			continue
 		}
-		d.Variants, err = d.VariantsWithinBudget(budgetYuan)
+		d.Variants, err = d.matchingVariants(maxFen)
 		if err != nil {
 			return nil, err
 		}
