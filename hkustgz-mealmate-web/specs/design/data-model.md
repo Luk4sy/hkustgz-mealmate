@@ -8,8 +8,9 @@
 | --- | --- | --- |
 | Profile | savedProfile、profileDraft、saveStatus | 编辑草稿与已保存值分离，失败不清空 |
 | Conversation / Message | conversationID、orderedMessages、historyStatus | 以服务端消息 ID 去重，保留时间与顺序 |
-| progress | activeAction | 仅是动作提示，不对应固定步骤百分比 |
-| result | resultKind、cards、alternatives、partial、warnings、sources | 四类业务结果保持区别，备选单独展示 |
+| progress | processSteps（有序字符串） | 每帧 data.text 作为一条动作摘要按序追加；不对应固定步骤百分比，不去重合并 |
+| text_delta | draftText | data.text 原样追加；保留空格与换行，不从事件边界推断段落 |
+| result | resultKind、text、cards、alternatives、partial、warnings、sources | 四类业务结果保持区别，备选单独展示；result.text 覆盖 draftText，卡片只渲染一次 |
 | CardSnapshot | cardID、messageID、foodID、variantID、displayPrice | 元价按两位小数格式化，null 保持未知 |
 | FoodDetail | currentDetail、detailStatus | 当前详情与历史卡片分别保存 |
 | Feedback / Choice | confirmedState、pendingAction、error | 以 foodID 关联反馈，不使用卡片序号作为菜品 ID |
@@ -27,6 +28,15 @@ submitting / streaming → recovering → completed / failed / unconfirmed
 recovering 表示客户端无法确认最终状态，不等于服务端失败。先按原编号定位轮次，再读取历史，不重发新消息；若服务端仍 pending，按共享 spec §5.1 立即查询、每2秒一次，最多15次或30秒处理。禁止无限轮询。切换会话或账号后，旧请求以会话 ID 和请求代次校验，不得更新新页面。
 
 result 表示拿到最终业务数据；done 为协议结束信号。result 后断线可用已收结果显示，但需核对历史终态，恢复结果以 messageID 去重。done 缺少 result 的成功状态视为协议异常并查历史。
+
+## 处理过程与流式正文
+
+每条助手消息包含「处理过程」和正文两个区域，过程区可折叠。收到 accepted 后建立本轮；每次 progress 把 data.text 作为一条摘要按序加入过程区；每次 text_delta 把 data.text 原样追加到临时正文，保留空格和换行。收到 result 时用 result.text 一次性替换临时正文，同时展示 cards 等结果字段；result 之后迟到的 text_delta 不再追加。收到 error 时撤下尚未完成的临时正文并展示错误。正常结束以 done 为准；done 缺 result 或流中断时按原 client_message_id 恢复，不生成新消息。
+
+processSteps 按 request_id 保存在当前页面内存中。结果到达、live 轮次转为历史消息后，历史助手仍按 request_id 显示已收到的过程步骤；刷新或重新进入页面时历史接口不返回 progress，过程区显示“历史记录未保留本轮处理过程。”。这是当前接口限制，不把步骤写入本地缓存，避免和服务器轮次混淆。
+
+text_delta 是前端新增需求，共享 Spec §5.2 目前只定义 accepted/progress/result/error/done，真实 Go 服务当前也只发送 accepted/result/done。建议共享契约补充：事件名为 text_delta，data 为含 string text 的对象；可在 accepted 后、result 前出现零次或多次；客户端忽略 result 后的迟到帧；不提供断点续传。契约确认前，真实联调只能验证固定回复；分批事件使用 `npm run fixture` 的契约 fixture 验收，两者分开记录。
+
 
 ## 本地状态与缓存
 

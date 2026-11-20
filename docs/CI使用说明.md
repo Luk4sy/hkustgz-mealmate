@@ -4,15 +4,15 @@
 
 ## 三个检查作业
 
-下表记录当前工作流。DSH 迁移前端时将第三个作业切换为 React Web 类型检查、单元测试、Vite 生产构建和 dist/index.html 及其静态资源检查，并同步本页命令。
+下表记录当前工作流。前端已迁移到 React + Vite，第三个作业执行类型检查、单元测试、生产构建和 dist/index.html 及其静态资源检查。
 
 | 作业 | 内容 | 超时 |
 | --- | --- | --- |
 | Repository checks | 文档检查器测试、本地文件链接、JSON 示例、代码围栏、Git 全树空白检查 | 10 分钟 |
 | Go test and build | Go 1.27 最新补丁、gofmt、go vet、go test -race、构建服务二进制 | 15 分钟 |
-| Mini program test and build | Node 版本文件、npm ci、TypeScript 检查、单元测试、微信小程序构建及产物检查 | 20 分钟 |
+| Web test and build | Node 版本文件、npm ci、TypeScript 检查、单元测试、Vite 生产构建及 dist 产物检查 | 20 分钟 |
 
-三个作业无条件执行，不因为代码未变化而跳过。应用检查通过仅表示当前工程与已有测试通过，不代表未实现的业务已完成，也不替代微信开发者工具和真机验收。
+三个作业无条件执行，不因为代码未变化而跳过。应用检查通过仅表示当前工程与已有测试通过，不代表未实现的业务已完成，也不替代桌面或手机浏览器验收。
 
 文档扫描仅针对 Git 跟踪文件，检查行内链接与图片的本地文件是否存在；支持中文、URL 编码及一级括号路径。外部网址、标题锚点、引用式链接及复杂 Markdown 语法不在范围内。说明性代码块及行内代码中的示例链接跳过；新文件须先 git add。
 
@@ -35,13 +35,14 @@ go test -race ./...
 go build -o bin/mealmate-server ./cmd/server
 ```
 
-小程序目录：
+Web 前端目录：
 
 ```bash
 npm ci
 npm run typecheck
 npm test
-npm run build:weapp
+npm run build
+npm run check:build
 ```
 
 本地空白检查使用已跟踪的工作区内容，CI 检查提交 HEAD。两端环境与启动说明见 [后端 README](../hkustgz-mealmate-server/README.md) 和 [前端 README](../hkustgz-mealmate-web/README.md)。
@@ -59,7 +60,7 @@ npm run build:weapp
 ## 后续扩展
 
 - 后端加入第三方依赖时提交 go.sum，再启用 setup-go 依赖缓存；当前只有标准库。
-- 前端新增测试文件须同步测试入口，使其确实执行；引入 lint 工具后增加对应 CI 步骤。
+- 前端新增测试文件须同步 npm test 的 glob 入口，使其确实执行；引入 lint 工具后增加对应 CI 步骤。
 - Python 数据管道建立实际脚本与依赖后，再接入离线样本校验。
 - CI 使用 contents: read，官方 Action 固定 SHA，checkout 不保留凭据；Node/npm 依赖使用版本文件与锁文件，Go 1.27 系列获取最新补丁。
 

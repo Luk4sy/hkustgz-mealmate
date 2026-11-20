@@ -1,6 +1,6 @@
 # MealMate Web 前端 Specs
 
-2026-11-20 已选定 React、TypeScript 和 Vite。当前工程仍是 Taro 预览和健康检查骨架。DSH 的首个交付是 Web 入口、浏览器构建与 CI，以及用真实登录和固定回复跑通聊天。
+2026-11-20 已选定 React、TypeScript 和 Vite，工程已从 Taro 骨架迁移到 Vite Web 入口。DSH 的首个交付是 Web 入口、浏览器构建与 CI，以及用真实登录和固定回复跑通聊天；分批事件与推荐卡片先用契约 fixture 开发，不冒充真实联调。
 
 ## 阅读顺序
 

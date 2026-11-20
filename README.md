@@ -29,4 +29,4 @@ docs/                     # 共享规范与开发分工
 
 后端已接通 15 个业务接口，对话返回固定回复。DSH 接手 Web 实现，首个里程碑是在浏览器用测试账号登录、收发消息、刷新后读回历史。
 
-启动、测试与构建命令见 [后端说明](hkustgz-mealmate-server/README.md) 和 [前端说明](hkustgz-mealmate-web/README.md)。当前 CI 仍构建原 Taro 骨架，切换 Web 产物是前端迁移的一部分。
+启动、测试与构建命令见 [后端说明](hkustgz-mealmate-server/README.md) 和 [前端说明](hkustgz-mealmate-web/README.md)。CI 的前端作业检查 Vite Web 产物。
