@@ -229,6 +229,12 @@ func selectCurrent(ctx context.Context, in Request, read func() (menu.PersonalCa
 func recommendation(db *sql.DB, clock func() time.Time, selectIDs selector) Runner {
 	return func(ctx context.Context, in Request) (json.RawMessage, error) {
 		a := answer{Cards: []card{}, Alternatives: []card{}, Warnings: []string{}, Sources: []json.RawMessage{}}
+		if secondCardLocation.MatchString(strings.TrimSpace(in.Text)) {
+			if err := a.locateSecondCard(ctx, db, in); err != nil {
+				return nil, err
+			}
+			return json.Marshal(a)
+		}
 		c, ok := parseMeal(in.Text, clock())
 		if !ok {
 			a.Kind = "clarification"

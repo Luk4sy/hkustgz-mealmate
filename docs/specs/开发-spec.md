@@ -152,7 +152,7 @@ progress、text_delta 均可出现零次或多次。收到 result 时用 result.
 
 kind 为 recommendation、clarification、answer、no_results。对于 recommendation，partial 表示推荐未达到目标数量或依赖失败导致结果不完整；完整判定为 no_results 时 partial 为 false，warnings 解释原因；完整回答可合法没有卡片。最接近备选放 alternatives，明确差距，不能混入正常推荐；忌口、营业、不喜欢和明确排除不放宽。服务失败且无可信结果走 error。
 
-历史消息至少含 message_id、role、created_at、status、text、result；status 区分 pending、completed、failed。重读历史保留卡片当时的快照，后续详情展示最新数据并说明变化。“第二个”引用当时展示顺序，不能用新查询顺序替换。
+历史消息至少含 message_id、role、created_at、status、text、result；status 区分 pending、completed、failed。重读历史保留卡片当时的快照，后续详情展示最新数据并说明变化。“第二个在哪？”按当前账号和会话最近一次已完成的 recommendation 的 cards 顺序回答，取第二张卡片里的餐厅、菜名和位置。后续普通回答不会覆盖该推荐。没有推荐或最近推荐不足两张时返回 clarification；位置未知时在 answer 中说明。
 
 历史每条消息还返回 request_id 和 client_message_id，同一轮用户与助手消息共享这两个字段。助手消息返回 error，格式为 `{"code":"model_timeout","message":"本次推荐超时，请稍后重试","retryable":true}` 或 null。pending/completed 的 error 为 null；failed 的 error 必填，result 为 null。用户消息 status 表示已受理（completed），result/error 均为 null；轮次状态以助手消息或定位接口为准。
 
