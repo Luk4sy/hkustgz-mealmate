@@ -162,3 +162,43 @@ func TestDislikedCandidatesAreScopedToOwner(t *testing.T) {
 		t.Fatal("personalized search ignored unreadable feedback")
 	}
 }
+
+func TestSingleMealCategoriesLeavePublicMenuAccessible(t *testing.T) {
+	db, exec := seedOpenMenu(t)
+	for _, file := range []string{"002_users.sql", "006_food_feedback.sql"} {
+		migration, err := os.ReadFile("../../migrations/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(string(migration))
+	}
+	exec("INSERT INTO app_user VALUES('a','alice','test','now')")
+	exec("INSERT INTO user_profile VALUES('a','面','无忌口','now')")
+	exec(`UPDATE food SET name='加料牛肉面', variants_json='[{"variant_id":"v","price_yuan":5,"active":true}]'`)
+	noon := time.Date(2026, 11, 20, 4, 0, 0, 0, time.UTC)
+	budget := 5.0
+	for _, tc := range []struct {
+		label     string
+		category  any
+		wantMeals int
+	}{
+		{"加面", "加面", 0}, {"加料", "加料", 0}, {"另加类", "另加类", 0},
+		{"普通面食", "面食", 1}, {"未分类", nil, 1},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			exec("UPDATE food SET category=? WHERE id='f'", tc.category)
+			public, err := SearchOpenWithinBudget(t.Context(), db, "面", noon, budget)
+			if err != nil || len(public) != 1 || public[0].ID != "f" {
+				t.Fatalf("public search: %+v, %v", public, err)
+			}
+			detail, err := ReadDetail(t.Context(), db, "f")
+			if err != nil || detail.ID != "f" || detail.Name != "加料牛肉面" {
+				t.Fatalf("detail: %+v, %v", detail, err)
+			}
+			got, err := SearchOpenForUser(t.Context(), db, "a", "面", noon, &budget)
+			if err != nil || got.Status != CandidatesReady || len(got.Items) != tc.wantMeals {
+				t.Fatalf("single-meal candidates: got %d, want %d, status %s, error %v", len(got.Items), tc.wantMeals, got.Status, err)
+			}
+		})
+	}
+}

@@ -159,7 +159,8 @@ func searchOpen(ctx context.Context, db menuReader, keyword string, at time.Time
  )`
 	args := []any{keyword}
 	if owner != "" {
-		query += ` AND NOT EXISTS (SELECT 1 FROM food_feedback ff WHERE ff.user_id=?2 AND ff.food_id=f.id AND ff.value='disliked')`
+		query += ` AND coalesce(f.category,'') NOT IN ('加面','加料','另加类')
+ AND NOT EXISTS (SELECT 1 FROM food_feedback ff WHERE ff.user_id=?2 AND ff.food_id=f.id AND ff.value='disliked')`
 		args = append(args, owner)
 	}
 	if owner != "" {
