@@ -69,15 +69,18 @@ func TestMealConstraints(t *testing.T) {
 func TestMenuDecisions(t *testing.T) {
 	db := foodDB(t)
 	call := func(owner, query string, selectIDs selector) (answer, error) {
-		raw, err := recommendation(db, friday, selectIDs)(t.Context(), Request{UserID: owner, Text: query})
+		raw, err := recommendation(db, friday, false, selectIDs)(t.Context(), Request{UserID: owner, Text: query})
 		var a answer
 		if err == nil {
 			err = json.Unmarshal(raw, &a)
 		}
 		return a, err
 	}
-	pick := func(_ context.Context, _ string, search func() []option) ([]string, error) {
-		opts := search()
+	pick := func(_ context.Context, _ string, search menuTool) ([]string, error) {
+		opts, err := search(menuArgs{})
+		if err != nil {
+			return nil, err
+		}
 		return []string{opts[0].ID}, nil
 	}
 	for _, tc := range []struct{ owner, query, kind string }{{"a", "午饭15元以内吃什么", "recommendation"}, {"a", "午饭14元以内吃什么", "no_results"}, {"b", "午饭吃什么", "clarification"}, {"a", "午饭不要花生", "clarification"}} {
@@ -92,15 +95,18 @@ func TestMenuDecisions(t *testing.T) {
 			t.Fatal(a)
 		}
 	}
-	_, err := call("a", "午饭15元以内吃什么", func(_ context.Context, _ string, search func() []option) ([]string, error) {
-		search()
+	_, err := call("a", "午饭15元以内吃什么", func(_ context.Context, _ string, search menuTool) ([]string, error) {
+		_, _ = search(menuArgs{})
 		return []string{"expensive"}, nil
 	})
 	if err == nil {
 		t.Fatal("accepted unoffered ID")
 	}
-	a, err := call("a", "午饭吃什么", func(_ context.Context, _ string, search func() []option) ([]string, error) {
-		opts := search()
+	a, err := call("a", "午饭吃什么", func(_ context.Context, _ string, search menuTool) ([]string, error) {
+		opts, err := search(menuArgs{})
+		if err != nil {
+			return nil, err
+		}
 		_, e := db.Exec("INSERT INTO food_feedback VALUES('a','f','disliked','now')")
 		return []string{opts[0].ID}, e
 	})
@@ -154,7 +160,7 @@ func TestFrameworkToolLoop(t *testing.T) {
 	defer provider.Close()
 	m := openai.New("test", openai.WithAPIKey("local-test"), openai.WithBaseURL(provider.URL))
 	var chunks strings.Builder
-	run := recommendation(foodDB(t), friday, modelSelector(m))
+	run := recommendation(foodDB(t), friday, true, modelSelector(m))
 	raw, err := run(t.Context(), Request{UserID: "a", Text: "午饭15元以内吃什么", Emit: func(u Update) {
 		if u.Name == TextDelta {
 			chunks.WriteString(u.Text)
@@ -186,8 +192,11 @@ func TestRecommendationFillsCurrentTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			attempts := 0
-			pick := func(_ context.Context, _ string, search func() []option) ([]string, error) {
-				opts := search()
+			pick := func(_ context.Context, _ string, search menuTool) ([]string, error) {
+				opts, err := search(menuArgs{})
+				if err != nil {
+					return nil, err
+				}
 				attempts++
 				if attempts == 1 {
 					if tc.change != "" {
@@ -206,7 +215,7 @@ func TestRecommendationFillsCurrentTarget(t *testing.T) {
 				}
 				return ids, nil
 			}
-			raw, err := recommendation(db, friday, pick)(t.Context(), Request{UserID: "a", Text: "午饭15元以内吃什么"})
+			raw, err := recommendation(db, friday, false, pick)(t.Context(), Request{UserID: "a", Text: "午饭15元以内吃什么"})
 			if attempts != 2 {
 				t.Errorf("expected exactly one reselection, got %d attempts", attempts)
 			}

@@ -109,7 +109,22 @@ func SearchOpenForUser(ctx context.Context, db *sql.DB, owner, keyword string, a
 		return PersonalCandidates{}, err
 	}
 	defer tx.Rollback()
-	profile, err := user.ReadProfile(ctx, tx, owner)
+	result, err := ReadCandidateProfile(ctx, tx, owner)
+	if err != nil || result.Status != CandidatesReady {
+		return result, err
+	}
+	result.Items, err = searchOpen(ctx, tx, keyword, at, budgetYuan, owner)
+	if err != nil {
+		return PersonalCandidates{}, err
+	}
+	return result, nil
+}
+
+// ReadCandidateProfile gates model access before an oral request has query arguments.
+func ReadCandidateProfile(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, owner string) (PersonalCandidates, error) {
+	profile, err := user.ReadProfile(ctx, db, owner)
 	if err != nil {
 		return PersonalCandidates{}, err
 	}
@@ -122,10 +137,6 @@ func SearchOpenForUser(ctx context.Context, db *sql.DB, owner, keyword string, a
 	if strings.TrimSpace(result.RestrictionsText) != "无忌口" {
 		result.Status = RestrictionCheckRequired
 		return result, nil
-	}
-	result.Items, err = searchOpen(ctx, tx, keyword, at, budgetYuan, owner)
-	if err != nil {
-		return PersonalCandidates{}, err
 	}
 	result.Status = CandidatesReady
 	return result, nil

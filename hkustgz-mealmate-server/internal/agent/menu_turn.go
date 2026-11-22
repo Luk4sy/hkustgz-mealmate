@@ -1,0 +1,150 @@
+package agent
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/menu"
+)
+
+type menuTool func(menuArgs) ([]option, error)
+type selector func(context.Context, string, menuTool) ([]string, error)
+
+// A business outcome ends selection even if the model subsequently proposes IDs.
+type menuOutcome struct{ kind, text string }
+
+func (o *menuOutcome) Error() string { return o.text }
+
+func clarify() *menuOutcome {
+	return &menuOutcome{"clarification", "请确认用餐时段、预算上限、想吃的菜和需要排除的食材，我还无法核对这句话的全部条件。"}
+}
+
+func profileOutcome(list menu.PersonalCandidates) error {
+	switch list.Status {
+	case menu.ProfileRequired:
+		return &menuOutcome{"clarification", "请先填写饮食喜好和忌口，再来选餐。"}
+	case menu.RestrictionCheckRequired:
+		return &menuOutcome{"no_results", "目前缺少逐菜的忌口核对依据，暂时无法推荐。"}
+	}
+	return nil
+}
+
+// All state is scoped to one accepted turn. Each attempt can only select
+// from its own last successful tool response.
+type mealTurn struct {
+	db       *sql.DB
+	in       Request
+	now      time.Time
+	fixed    bool
+	bound    bool
+	criteria criteria
+}
+
+func (t *mealTurn) read(ctx context.Context) (menu.PersonalCandidates, error) {
+	list, err := menu.SearchOpenForUser(ctx, t.db, t.in.UserID, t.criteria.keyword, t.criteria.at, t.criteria.budget)
+	if err == nil {
+		err = profileOutcome(list)
+	}
+	return list, err
+}
+
+func (t *mealTurn) query(ctx context.Context, args menuArgs) (menu.PersonalCandidates, error) {
+	c, err := args.criteria(t.now)
+	if err != nil {
+		return menu.PersonalCandidates{}, err
+	}
+	if t.fixed {
+		if !args.matchesFixed(t.criteria) {
+			return menu.PersonalCandidates{}, clarify()
+		}
+	} else {
+		if !args.matchesSpeech(t.in.Text, c) || (t.bound && !args.matchesFixed(t.criteria)) {
+			return menu.PersonalCandidates{}, clarify()
+		}
+		if len(args.Exclusions) > 0 {
+			return menu.PersonalCandidates{}, &menuOutcome{"no_results", "本轮要求“" + strings.Join(args.Exclusions, "、") + "”，目前缺少逐菜核对依据。"}
+		}
+		if !t.bound {
+			t.criteria = c
+			t.bound = true
+		}
+	}
+	return t.read(ctx)
+}
+
+func (t *mealTurn) selectCurrent(ctx context.Context, pick selector) ([]candidate, error) {
+	var list menu.PersonalCandidates
+	var err error
+	if t.fixed {
+		list, err = t.read(ctx)
+	} else {
+		list, err = menu.ReadCandidateProfile(ctx, t.db, t.in.UserID)
+		if err == nil {
+			err = profileOutcome(list)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if t.fixed && len(list.Items) == 0 {
+		return nil, nil
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			emit(t.in, Progress, "正在按最新候选重新选菜。")
+		}
+		var offered map[string]candidate
+		var toolErr error
+		ids, err := pick(ctx, t.in.Text+"\n长期口味偏好："+list.PreferencesText, func(args menuArgs) ([]option, error) {
+			if toolErr != nil {
+				return nil, toolErr
+			}
+			var current menu.PersonalCandidates
+			current, toolErr = t.query(ctx, args)
+			if toolErr != nil {
+				return nil, toolErr
+			}
+			var options []option
+			options, offered = optionsFor(current.Items)
+			emit(t.in, Progress, "已读取符合条件的菜单候选。")
+			if len(options) == 0 {
+				toolErr = &menuOutcome{"no_results", "这个时段没有找到符合条件的菜品。"}
+				return nil, toolErr
+			}
+			return options, nil
+		})
+		if toolErr != nil {
+			return nil, toolErr
+		}
+		if err != nil {
+			return nil, err
+		}
+		if offered == nil || ids == nil || len(ids) > recommendationTarget {
+			return nil, errors.New("invalid menu selection")
+		}
+		emit(t.in, Progress, "正在复核所选规格、价格和当前反馈。")
+		list, err = t.read(ctx)
+		if err != nil {
+			return nil, err
+		}
+		_, live := optionsFor(list.Items)
+		selected := make([]candidate, 0, len(ids))
+		for _, id := range ids {
+			original, ok := offered[id]
+			if !ok {
+				return nil, errors.New("duplicate or unoffered selection")
+			}
+			delete(offered, id)
+			if item, ok := live[id]; ok && item.food.ID == original.food.ID {
+				selected = append(selected, item)
+			}
+		}
+		if len(selected) == min(recommendationTarget, len(live)) {
+			return selected, nil
+		}
+	}
+	return nil, errors.New("menu selection incomplete after reselection")
+}

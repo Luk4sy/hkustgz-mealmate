@@ -17,10 +17,15 @@ import (
 // server can independently enforce. Never drop an unrecognized exclusion.
 var mealRequest = regexp.MustCompile(`^(?:今天)?(早餐|早饭|中午|午餐|午饭|晚餐|晚饭)?(?:预算)?(?:([0-9]+(?:\.[0-9]{1,2})?)元(以内|以下)?)?(?:推荐|想吃|吃点|吃)?(什么|米饭|面条|面|饭)?(?:吃什么|推荐一下|推荐)?$`)
 
+var unsupportedFollowup = regexp.MustCompile(`明天|昨天|后天|换一批|再便宜|便宜一点|第[二2](?:个|道)`)
+
+var mealHours = map[string]int{"breakfast": 8, "lunch": 12, "dinner": 18}
+
 var separatedDigits = regexp.MustCompile(`[0-9.][[:space:]\p{Z},，]+[0-9.]`)
 var campusTime = time.FixedZone("Asia/Shanghai", 8*3600)
 
 type criteria struct {
+	meal    string
 	keyword string
 	at      time.Time
 	budget  *float64
@@ -36,35 +41,22 @@ func parseMeal(text string, now time.Time) (criteria, bool) {
 	if compact == "" || m == nil || (m[1] == "" && m[2] == "" && m[4] == "") {
 		return criteria{}, false
 	}
-	c := criteria{at: now}
-	local := now.In(campusTime)
+	if strings.Contains(compact, "预算") && m[2] == "" {
+		return criteria{}, false
+	}
+	var args menuArgs
 	if m[1] != "" {
-		hour := 12
-		switch m[1] {
-		case "早餐", "早饭":
-			hour = 8
-		case "晚餐", "晚饭":
-			hour = 18
-		}
-		c.at = time.Date(local.Year(), local.Month(), local.Day(), hour, 0, 0, 0, local.Location())
+		meal := mealName(m[1])
+		args.Meal = &meal
 	}
 	if m[2] != "" {
-		v, ok := menu.ParseBudgetYuan(m[2])
-		if !ok {
-			return criteria{}, false
-		}
-		c.budget = &v
+		args.Budget = &m[2]
 	}
-	c.keyword = m[4]
-	switch c.keyword {
-	case "什么":
-		c.keyword = ""
-	case "米饭":
-		c.keyword = "饭"
-	case "面条":
-		c.keyword = "面"
+	if m[4] != "" && m[4] != "什么" {
+		args.Keyword = &m[4]
 	}
-	return c, true
+	c, err := args.criteria(now)
+	return c, err == nil
 }
 
 type option struct {
@@ -146,12 +138,12 @@ func optionsFor(items []menu.Detail) ([]option, map[string]candidate) {
 	return options, byID
 }
 
-// A selector may only return IDs obtained from the server-owned menu tool.
-type selector func(context.Context, string, func() []option) ([]string, error)
-
 func NewLocalMenu(db *sql.DB) Runner {
-	return recommendation(db, time.Now, func(_ context.Context, _ string, search func() []option) ([]string, error) {
-		options := search()
+	return recommendation(db, time.Now, false, func(_ context.Context, _ string, search menuTool) ([]string, error) {
+		options, err := search(menuArgs{})
+		if err != nil {
+			return nil, err
+		}
 		ids := []string{}
 		for _, o := range options[:min(len(options), recommendationTarget)] {
 			ids = append(ids, o.ID)
@@ -162,71 +154,7 @@ func NewLocalMenu(db *sql.DB) Runner {
 
 const recommendationTarget = 3
 
-// Validate every returned ID against the tool response from this attempt.
-func (selectIDs selector) choose(ctx context.Context, in Request, preferences string, options []option, offered map[string]candidate) ([]candidate, error) {
-	usedTool := false
-	ids, err := selectIDs(ctx, in.Text+"\n长期口味偏好："+preferences, func() []option {
-		usedTool = true
-		emit(in, Progress, "已读取符合条件的菜单候选。")
-		return options
-	})
-	if err != nil {
-		return nil, err
-	}
-	if !usedTool || ids == nil || len(ids) > recommendationTarget {
-		return nil, errors.New("invalid menu selection")
-	}
-	selected := make([]candidate, 0, len(ids))
-	seen := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		item, ok := offered[id]
-		if !ok || seen[id] {
-			return nil, errors.New("selection outside offered candidates")
-		}
-		seen[id] = true
-		selected = append(selected, item)
-	}
-	return selected, nil
-}
-
-func selectCurrent(ctx context.Context, in Request, read func() (menu.PersonalCandidates, error), selectIDs selector) ([]candidate, menu.CandidateStatus, error) {
-	list, err := read()
-	if err != nil || list.Status != menu.CandidatesReady {
-		return nil, list.Status, err
-	}
-	options, offered := optionsFor(list.Items)
-	for attempt := 0; attempt < 2 && len(options) > 0; attempt++ {
-		if attempt == 1 {
-			emit(in, Progress, "正在按最新候选重新选菜。")
-		}
-		selected, err := selectIDs.choose(ctx, in, list.PreferencesText, options, offered)
-		if err != nil {
-			return nil, "", err
-		}
-		emit(in, Progress, "正在复核所选规格、价格和当前反馈。")
-		list, err = read()
-		if err != nil || list.Status != menu.CandidatesReady {
-			return nil, list.Status, err
-		}
-		options, offered = optionsFor(list.Items)
-		verified := make([]candidate, 0, len(selected))
-		for _, old := range selected {
-			item, ok := offered[old.variant.ID]
-			if ok && item.food.ID == old.food.ID {
-				verified = append(verified, item)
-			}
-		}
-		if len(verified) == min(recommendationTarget, len(options)) {
-			return verified, list.Status, nil
-		}
-	}
-	if len(options) == 0 {
-		return nil, list.Status, nil
-	}
-	return nil, "", errors.New("menu selection incomplete after reselection")
-}
-
-func recommendation(db *sql.DB, clock func() time.Time, selectIDs selector) Runner {
+func recommendation(db *sql.DB, clock func() time.Time, allowSpeech bool, selectIDs selector) Runner {
 	return func(ctx context.Context, in Request) (json.RawMessage, error) {
 		a := answer{Cards: []card{}, Alternatives: []card{}, Warnings: []string{}, Sources: []json.RawMessage{}}
 		if secondCardLocation.MatchString(strings.TrimSpace(in.Text)) {
@@ -235,29 +163,30 @@ func recommendation(db *sql.DB, clock func() time.Time, selectIDs selector) Runn
 			}
 			return json.Marshal(a)
 		}
-		c, ok := parseMeal(in.Text, clock())
-		if !ok {
+		now := clock()
+		c, fixed := parseMeal(in.Text, now)
+		if !fixed && (!allowSpeech || unsupportedFollowup.MatchString(in.Text)) {
 			a.Kind = "clarification"
 			a.say(in, "当前支持单餐菜单查询，例如“午饭 15 元以内吃什么”。这条请求的条件还无法全部核对。")
 			return json.Marshal(a)
 		}
-		read := func() (menu.PersonalCandidates, error) {
-			return menu.SearchOpenForUser(ctx, db, in.UserID, c.keyword, c.at, c.budget)
-		}
+		turn := mealTurn{db: db, in: in, now: now, fixed: fixed, criteria: c}
 		emit(in, Progress, "正在按账号资料、营业时段和预算查询菜单。")
-		selected, status, err := selectCurrent(ctx, in, read, selectIDs)
+		selected, err := turn.selectCurrent(ctx, selectIDs)
+		var outcome *menuOutcome
+		if errors.As(err, &outcome) {
+			if outcome.kind == "no_results" {
+				a.noResults(in, outcome.text)
+			} else {
+				a.Kind = outcome.kind
+				a.say(in, outcome.text)
+			}
+			return json.Marshal(a)
+		}
 		if err != nil {
 			return nil, err
 		}
-		switch status {
-		case menu.ProfileRequired:
-			a.Kind = "clarification"
-			a.say(in, "请先填写饮食喜好和忌口，再来选餐。")
-			return json.Marshal(a)
-		case menu.RestrictionCheckRequired:
-			a.noResults(in, "目前缺少逐菜的忌口核对依据，暂时无法推荐。")
-			return json.Marshal(a)
-		}
+		c = turn.criteria
 		if len(selected) == 0 {
 			a.noResults(in, "这个时段没有找到符合条件的菜品。")
 			return json.Marshal(a)

@@ -10,6 +10,7 @@
 2. [数据模型](design/data-model.md)
 3. [任务拆解](design/tasks.md)
 4. [测试设计](design/测试设计.md)
+5. [S-T06 规则优先的菜单查询设计](../../docs/superpowers/specs/2026-11-22-meal-intent-design.md)
 
 [共享开发 Spec](../../docs/specs/开发-spec.md)维护 API 路径、事件及卡片契约；[开发分工](../../docs/开发分工.md)维护人员责任。接口变化先更新共享文档，再同步两端。
 
