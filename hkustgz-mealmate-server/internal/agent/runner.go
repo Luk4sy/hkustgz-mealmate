@@ -4,6 +4,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/conversation"
 )
 
 // Update contains only user-facing content. Progress describes an observed action;
@@ -19,6 +21,7 @@ const (
 )
 
 type Request struct {
+	MealSearchChange *conversation.MealSearchChange
 	// Emit is synchronous, called in order by the runner before it returns.
 	Emit                                    func(Update)
 	UserID, ConversationID, RequestID, Text string

@@ -163,19 +163,17 @@ func recommendation(db *sql.DB, clock func() time.Time, allowSpeech bool, select
 			}
 			return json.Marshal(a)
 		}
-		now := clock()
-		c, fixed := parseMeal(in.Text, now)
-		if !fixed && (!allowSpeech || unsupportedFollowup.MatchString(in.Text)) {
-			a.Kind = "clarification"
-			a.say(in, "当前支持单餐菜单查询，例如“午饭 15 元以内吃什么”。这条请求的条件还无法全部核对。")
-			return json.Marshal(a)
+		turn := mealTurn{db: db, in: in, now: clock()}
+		err := turn.prepare(ctx, allowSpeech)
+		var selected []candidate
+		if err == nil {
+			emit(in, Progress, "正在按账号资料、营业时段和预算查询菜单。")
+			selected, err = turn.selectCurrent(ctx, selectIDs)
 		}
-		turn := mealTurn{db: db, in: in, now: now, fixed: fixed, criteria: c}
-		emit(in, Progress, "正在按账号资料、营业时段和预算查询菜单。")
-		selected, err := turn.selectCurrent(ctx, selectIDs)
 		var outcome *menuOutcome
 		if errors.As(err, &outcome) {
 			if outcome.kind == "no_results" {
+				turn.saveSearch(nil)
 				a.noResults(in, outcome.text)
 			} else {
 				a.Kind = outcome.kind
@@ -186,9 +184,10 @@ func recommendation(db *sql.DB, clock func() time.Time, allowSpeech bool, select
 		if err != nil {
 			return nil, err
 		}
-		c = turn.criteria
+		c := turn.criteria
 		if len(selected) == 0 {
-			a.noResults(in, "这个时段没有找到符合条件的菜品。")
+			turn.saveSearch(nil)
+			a.noResults(in, turn.emptyMessage())
 			return json.Marshal(a)
 		}
 		sources := map[string]bool{}
@@ -222,10 +221,15 @@ func recommendation(db *sql.DB, clock func() time.Time, allowSpeech bool, select
 			}
 			a.Cards = append(a.Cards, entry)
 		}
+		turn.saveSearch(a.Cards)
 		a.Kind = "recommendation"
 		a.Partial = len(a.Cards) < recommendationTarget
 		if a.Partial {
-			a.Warnings = append(a.Warnings, fmt.Sprintf("按本次查询条件、营业时段和你的账号设置，只有 %d 道菜符合条件。", len(a.Cards)))
+			reason := "按本次查询条件、营业时段和你的账号设置，只有 %d 道菜符合条件。"
+			if turn.nextBatch {
+				reason = "按这次的条件，只剩 %d 道还没推荐过的菜。"
+			}
+			a.Warnings = append(a.Warnings, fmt.Sprintf(reason, len(a.Cards)))
 		}
 		a.say(in, fmt.Sprintf("找到 %d 道符合条件的菜。", len(a.Cards)))
 		for _, card := range a.Cards {

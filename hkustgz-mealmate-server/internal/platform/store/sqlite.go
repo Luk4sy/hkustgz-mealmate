@@ -30,7 +30,7 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("open SQLite %q: %w", path, err)
 	}
-	for _, name := range []string{"restaurant", "food", "app_user", "user_profile", "conversation", "conversation_turn", "message", "food_feedback", "meal_choice"} {
+	for _, name := range []string{"restaurant", "food", "app_user", "user_profile", "conversation", "conversation_turn", "message", "food_feedback", "meal_choice", "meal_search"} {
 		var exists bool
 		err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?)`, name).Scan(&exists)
 		if err != nil {

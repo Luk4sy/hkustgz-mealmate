@@ -30,6 +30,7 @@
 | food | id、code、restaurant_id、name、variants_json、tags_json、review_hold、active | code 唯一，餐厅外键；导入校验规格编号全局唯一 |
 | food_feedback | user_id、food_id、value、updated_at | (user_id, food_id) 唯一；存储 liked 或 disliked，撤销时删除该行；无记录时接口返回空反馈 |
 | meal_choice | id、user_id、client_choice_id、food_id、variant_id、created_at、deleted_at | (user_id, client_choice_id) 唯一；删除保留幂等记录 |
+| meal_search | conversation_id、state_json | 每会话一行。保存已核实条件、校园用餐时刻、已展示 food_id，与轮次成功结果同事务提交 |
 | action_record | request_id、tool、status、duration、usage、error | 记录动作概要与成本，不记录私密推理 |
 
 时间格式与时区转换一致；状态存可校验的文本枚举。仅按真实需求设审计字段，SQLite 使用自己的迁移语法。软删除、外键删除和用户清空规则在迁移前冻结。

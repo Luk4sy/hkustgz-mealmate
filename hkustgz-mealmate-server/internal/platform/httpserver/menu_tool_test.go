@@ -85,20 +85,34 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 						}
 					}
 				}
-				if n > 1 {
+				// The spoken case continues in the same conversation after a price change.
+				nextBatch := tt.name == "spoken" && n > 2
+				if n > 1 && !(nextBatch && n == 3) {
 					msg := req.Messages[len(req.Messages)-1]
 					var opts []struct {
 						ID    string  `json:"variant_id"`
 						Price float64 `json:"price_yuan"`
 					}
-					if msg.Role != "tool" || json.Unmarshal([]byte(msg.Content), &opts) != nil || len(opts) != 1 || opts[0].ID != "v" || opts[0].Price != 15 {
+					wantID, wantPrice := "v", 15.0
+					if nextBatch {
+						wantID, wantPrice = "over", 12
+					}
+					if msg.Role != "tool" || json.Unmarshal([]byte(msg.Content), &opts) != nil || len(opts) != 1 || opts[0].ID != wantID || opts[0].Price != wantPrice {
 						t.Errorf("unexpected candidates %s", msg.Content)
 					}
 				}
 				w.Header().Set("Content-Type", "application/json")
-				if n <= len(tt.args) {
-					arg, _ := json.Marshal(tt.args[n-1])
+				if n <= len(tt.args) || nextBatch && n == 3 {
+					args := "{}"
+					if !nextBatch {
+						args = tt.args[n-1]
+					}
+					arg, _ := json.Marshal(args)
 					_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"q","type":"function","function":{"name":"search_menu","arguments":` + string(arg) + `}}]}}]}`))
+					return
+				}
+				if nextBatch {
+					_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"variant_ids\":[\"over\"]}"}}]}`))
 					return
 				}
 				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"variant_ids\":[\"v\"]}"}}]}`))
@@ -184,6 +198,23 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 				}
 			} else if len(out.Cards) != 0 {
 				t.Fatal(out, doneCalls)
+			}
+			if tt.name == "spoken" || tt.name == "complete allergy" {
+				if _, err := db.Exec(`UPDATE food SET variants_json=json_set(variants_json,'$[0].price_yuan',12) WHERE id='g'`); err != nil {
+					t.Fatal(err)
+				}
+				request("POST", path+"/messages", token, `{"client_message_id":"more","text":"换一批"}`)
+				var more conversation.Turn
+				w := request("GET", path+"/requests/more", token, "")
+				if json.Unmarshal(w.Body.Bytes(), &more) != nil || more.Status != "completed" || json.Unmarshal(more.Result, &out) != nil {
+					t.Fatal(w.Body)
+				}
+				if tt.name == "spoken" && (out.Kind != "recommendation" || len(out.Cards) != 1 || out.Cards[0].ID != "over" || calls.Load() != 4) {
+					t.Fatal(w.Body)
+				}
+				if tt.name == "complete allergy" && (out.Kind != "no_results" || !strings.Contains(out.Text, "我对花生过敏") || len(out.Cards) != 0 || calls.Load() != doneCalls) {
+					t.Fatal(w.Body)
+				}
 			}
 		})
 	}

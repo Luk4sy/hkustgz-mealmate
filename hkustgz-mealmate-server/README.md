@@ -1,10 +1,10 @@
 # MealMate Server
 
-Go 后端工程。同一服务提供用户业务、菜单查询和单轮推荐。通过运行模式选择固定回复、本地菜单基线或 tRPC-Agent-Go 的模型选菜。
+Go 后端工程。同一服务提供用户业务、菜单查询和会话内推荐。通过运行模式选择固定回复、本地菜单基线或 tRPC-Agent-Go 的模型选菜。
 
 ## 初始化本地演示账号
 
-在本目录执行。首次从空库开始时按顺序执行七个迁移；已有数据库只执行尚未应用的迁移。迁移 003 会保留有效资料，遇到旧库中的纯空白资料会中止，核实该行后再重试。
+在本目录执行。首次从空库开始时按顺序执行八个迁移；已有数据库只执行尚未应用的迁移。迁移 003 会保留有效资料，遇到旧库中的纯空白资料会中止，核实该行后再重试。
 
 ```sh
 sqlite3 -bail mealmate.db < migrations/001_menu.sql
@@ -14,6 +14,7 @@ sqlite3 -bail mealmate.db < migrations/004_conversations.sql
 sqlite3 -bail mealmate.db < migrations/005_turns_messages.sql
 sqlite3 -bail mealmate.db < migrations/006_food_feedback.sql
 sqlite3 -bail mealmate.db < migrations/007_meal_choice.sql
+sqlite3 -bail mealmate.db < migrations/008_meal_search.sql
 python3 scripts/init_demo_accounts.py --db mealmate.db
 ```
 
@@ -28,7 +29,7 @@ export MEALMATE_DB_PATH="./mealmate.db"
 go run ./cmd/server
 ```
 
-数据库路径必填；文件不存在或缺少九张业务表之一时，服务启动失败。相对路径从当前目录解析，每个 SQLite 连接都开启外键约束。
+数据库路径必填；文件不存在或缺少十张业务表之一时，服务启动失败。相对路径从当前目录解析，每个 SQLite 连接都开启外键约束。
 
 默认监听 `127.0.0.1:8080`：
 
@@ -79,9 +80,9 @@ Rihan 负责用户业务，Jingxu 负责菜单与 Agent。可用 `GET /api/v1/fo
 
 首次发送消息会启动一个服务进程内的后台任务。客户端先收到 accepted，保持 SSE 连接可收到终态；断线后通过原编号定位。正常停服先停止受理并取消在途执行，等待任务保存状态后再关闭数据库。
 
-## 单轮菜单推荐
+## 菜单推荐与追问
 
-在执行完 001–007 迁移、已导入菜单的数据库上启动。用测试账号登录，在资料页填写口味并明确填写忌口。可在同一个消息接口测试“午饭 15 元以内吃什么”和“今天中午吃什么”。
+在执行完 001–008 迁移、已导入菜单的数据库上启动。用测试账号登录，在资料页填写口味并明确填写忌口。同一会话中，推荐后可发送“换一批”，每次最多再看三道未展示的菜。迁移前的会话需要重新描述一次找餐条件。可在同一个消息接口测试“午饭 15 元以内吃什么”和“今天中午吃什么”。
 
 | MEALMATE_AGENT_MODE | 服务行为 |
 | --- | --- |

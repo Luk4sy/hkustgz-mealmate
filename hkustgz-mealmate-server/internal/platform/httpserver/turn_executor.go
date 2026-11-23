@@ -82,6 +82,8 @@ func (e *turnExecutor) invoke(ctx context.Context, in agent.Request) (result jso
 
 func (e *turnExecutor) execute(in agent.Request) {
 	runCtx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
+	var change conversation.MealSearchChange
+	in.MealSearchChange = &change
 	result, err := e.invoke(runCtx, in)
 	if runCtx.Err() != nil {
 		err = runCtx.Err()
@@ -91,7 +93,7 @@ func (e *turnExecutor) execute(in agent.Request) {
 	switch {
 	case err == nil:
 		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
-		err = conversation.Complete(ctx, e.db, in.RequestID, result)
+		err = conversation.CompleteWithMealSearch(ctx, e.db, in.RequestID, result, change)
 		stop()
 		if err == nil || errors.Is(err, conversation.ErrNotPending) {
 			return

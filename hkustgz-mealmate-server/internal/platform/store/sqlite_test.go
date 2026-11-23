@@ -34,7 +34,7 @@ func TestDatabaseWithMigrations(t *testing.T) {
 	}
 	defer seed.Close()
 	ctx := context.Background()
-	for _, name := range []string{"001_menu.sql", "002_users.sql", "003_profile_whitespace.sql", "004_conversations.sql", "005_turns_messages.sql", "006_food_feedback.sql", "007_meal_choice.sql"} {
+	for _, name := range []string{"001_menu.sql", "002_users.sql", "003_profile_whitespace.sql", "004_conversations.sql", "005_turns_messages.sql", "006_food_feedback.sql", "007_meal_choice.sql", "008_meal_search.sql"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", name))
 		if err != nil {
 			t.Fatal(err)
@@ -42,11 +42,8 @@ func TestDatabaseWithMigrations(t *testing.T) {
 		if _, err = seed.Exec(string(data)); err != nil {
 			t.Fatal(err)
 		}
-		if name == "001_menu.sql" || name == "006_food_feedback.sql" {
-			missing := "app_user"
-			if name == "006_food_feedback.sql" {
-				missing = "meal_choice"
-			}
+		missing := map[string]string{"001_menu.sql": "app_user", "006_food_feedback.sql": "meal_choice", "007_meal_choice.sql": "meal_search"}[name]
+		if missing != "" {
 			if db, err := store.Open(ctx, path); err == nil {
 				db.Close()
 				t.Fatal("incomplete schema accepted")

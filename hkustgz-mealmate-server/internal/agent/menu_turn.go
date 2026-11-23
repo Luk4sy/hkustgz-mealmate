@@ -36,18 +36,27 @@ func profileOutcome(list menu.PersonalCandidates) error {
 // All state is scoped to one accepted turn. Each attempt can only select
 // from its own last successful tool response.
 type mealTurn struct {
-	db       *sql.DB
-	in       Request
-	now      time.Time
-	fixed    bool
-	bound    bool
-	criteria criteria
+	db         *sql.DB
+	in         Request
+	now        time.Time
+	fixed      bool
+	bound      bool
+	criteria   criteria
+	nextBatch  bool
+	seen       map[string]bool
+	exclusions []string
 }
 
 func (t *mealTurn) read(ctx context.Context) (menu.PersonalCandidates, error) {
+	if len(t.exclusions) > 0 {
+		return menu.PersonalCandidates{}, &menuOutcome{"no_results", "本轮要求“" + strings.Join(t.exclusions, "、") + "”，目前缺少逐菜核对依据。"}
+	}
 	list, err := menu.SearchOpenForUser(ctx, t.db, t.in.UserID, t.criteria.keyword, t.criteria.at, t.criteria.budget)
 	if err == nil {
 		err = profileOutcome(list)
+	}
+	if err == nil && len(t.seen) > 0 {
+		list.Items = slices.DeleteFunc(list.Items, func(d menu.Detail) bool { return t.seen[d.ID] })
 	}
 	return list, err
 }
@@ -78,12 +87,10 @@ func (t *mealTurn) query(ctx context.Context, args menuArgs) (menu.PersonalCandi
 		if t.bound && !args.matchesFixed(t.criteria) {
 			return menu.PersonalCandidates{}, clarify()
 		}
-		if len(args.Exclusions) > 0 {
-			return menu.PersonalCandidates{}, &menuOutcome{"no_results", "本轮要求“" + strings.Join(args.Exclusions, "、") + "”，目前缺少逐菜核对依据。"}
-		}
 		if !t.bound {
 			t.criteria = c
 			t.bound = true
+			t.exclusions = args.Exclusions
 		}
 	}
 	return t.read(ctx)
@@ -106,13 +113,17 @@ func (t *mealTurn) selectCurrent(ctx context.Context, pick selector) ([]candidat
 	if t.fixed && len(list.Items) == 0 {
 		return nil, nil
 	}
+	prompt := t.in.Text
+	if t.nextBatch {
+		prompt = "本轮沿用服务端已核实的找餐条件。请调用 search_menu({})，从返回的未展示菜品中选择。"
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
 			emit(t.in, Progress, "正在按最新候选重新选菜。")
 		}
 		var offered map[string]candidate
 		var toolErr error
-		ids, err := pick(ctx, t.in.Text+"\n长期口味偏好："+list.PreferencesText, func(args menuArgs) ([]option, error) {
+		ids, err := pick(ctx, prompt+"\n长期口味偏好："+list.PreferencesText, func(args menuArgs) ([]option, error) {
 			if toolErr != nil {
 				return nil, toolErr
 			}
@@ -125,7 +136,7 @@ func (t *mealTurn) selectCurrent(ctx context.Context, pick selector) ([]candidat
 			options, offered = optionsFor(current.Items)
 			emit(t.in, Progress, "已读取符合条件的菜单候选。")
 			if len(options) == 0 {
-				toolErr = &menuOutcome{"no_results", "这个时段没有找到符合条件的菜品。"}
+				toolErr = &menuOutcome{"no_results", t.emptyMessage()}
 				return nil, toolErr
 			}
 			return options, nil

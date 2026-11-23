@@ -11,6 +11,10 @@ var ErrNotPending = errors.New("turn already ended")
 
 // Complete publishes the assistant text and its result snapshot atomically.
 func Complete(ctx context.Context, db *sql.DB, id string, result json.RawMessage) error {
+	return CompleteWithMealSearch(ctx, db, id, result, MealSearchChange{})
+}
+
+func CompleteWithMealSearch(ctx context.Context, db *sql.DB, id string, result json.RawMessage, change MealSearchChange) error {
 	var reply struct {
 		Text *string `json:"text"`
 	}
@@ -25,9 +29,9 @@ func Complete(ctx context.Context, db *sql.DB, id string, result json.RawMessage
 		return err
 	}
 	defer tx.Rollback()
-	var updated string
+	var conversationID, updated string
 	err = tx.QueryRowContext(ctx, `UPDATE conversation_turn SET status='completed',result_json=?
- WHERE request_id=? AND status='pending' RETURNING request_id`, string(result), id).Scan(&updated)
+ WHERE request_id=? AND status='pending' RETURNING conversation_id`, string(result), id).Scan(&conversationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotPending
 	}
@@ -36,6 +40,9 @@ func Complete(ctx context.Context, db *sql.DB, id string, result json.RawMessage
 	}
 	err = tx.QueryRowContext(ctx, `UPDATE message SET text=? WHERE request_id=? AND role='assistant' RETURNING id`, *reply.Text, id).Scan(&updated)
 	if err != nil {
+		return err
+	}
+	if err := change.apply(ctx, tx, conversationID); err != nil {
 		return err
 	}
 	return tx.Commit()
