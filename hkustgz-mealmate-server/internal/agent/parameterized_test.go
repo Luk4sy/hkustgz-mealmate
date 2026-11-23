@@ -10,11 +10,40 @@ import (
 func TestSpokenMenuConstraints(t *testing.T) {
 	const request = "中午想来碗面，手头就十五块"
 	const valid = `{"meal":"lunch","keyword":"面","max_budget_yuan":"15"}`
+	const allergy = "中午吃面就行，别超过十五块钱，我对花生过敏"
+	withExclusions := func(raw string) string {
+		return strings.TrimSuffix(valid, "}") + `,"exclusions":` + raw + "}"
+	}
 	for _, tc := range []struct {
 		name, text, args string
 		ok               bool
 	}{
 		{"spoken budget", request, valid, true},
+		{"full allergy clause", allergy, withExclusions(`["我对花生过敏"]`), true},
+		{"separate keyword and excluded dish", "中午吃面，不吃花生面", `{"meal":"lunch","keyword":"面","exclusions":["不吃花生面"]}`, true},
+		{"keyword only inside excluded list", "中午不吃花生、面", `{"meal":"lunch","keyword":"面","exclusions":["不吃花生"]}`, false},
+		{"enumerated objects", "中午不吃花生、面", `{"meal":"lunch","exclusions":["不吃花生、面"]}`, true},
+		{"ingredient list followed by another restriction", "中午我对花生、对虾、核桃过敏、别加香菜", `{"meal":"lunch","exclusions":["我对花生、对虾、核桃过敏","别加香菜"]}`, true},
+		{"two allergy clauses", "中午我对花生过敏、对虾过敏", `{"meal":"lunch","exclusions":["我对花生过敏","对虾过敏"]}`, true},
+		{"prawn as second excluded ingredient", "中午不吃花生、对虾", `{"meal":"lunch","exclusions":["不吃花生、对虾"]}`, true},
+		{"split incomplete allergy", "中午我对花生、对虾过敏", `{"meal":"lunch","exclusions":["我对花生","对虾过敏"]}`, false},
+		{"negated bare allergy", "中午，花生不会过敏", `{"meal":"lunch","exclusions":["花生不会过敏"]}`, false},
+		{"negation modifies ingredient", "中午，我对没有煮熟的鸡蛋过敏", `{"meal":"lunch","exclusions":["我对没有煮熟的鸡蛋过敏"]}`, true},
+		{"bare allergy list", "中午，花生、对虾过敏", `{"meal":"lunch","exclusions":["花生、对虾过敏"]}`, true},
+		{"hedged explicit allergy", "中午，我大概对花生过敏", `{"meal":"lunch","exclusions":["我大概对花生过敏"]}`, false},
+		{"hedge inside object", "中午，我对花生似乎过敏", `{"meal":"lunch","exclusions":["我对花生似乎过敏"]}`, false},
+		{"allergy question", "中午，我对花生过敏？", `{"meal":"lunch","exclusions":["我对花生过敏"]}`, false},
+		{"unrecognized food needs confirmation", "中午，我对某种新食材过敏", `{"meal":"lunch","exclusions":["我对某种新食材过敏"]}`, false},
+		{"tentative positive split by model", "中午，我猜我对花生过敏", `{"meal":"lunch","exclusions":["我对花生过敏"]}`, false},
+		{"positive fig allergy", "中午，我对无花果过敏", `{"meal":"lunch","exclusions":["我对无花果过敏"]}`, true},
+		{"enumerated clauses", "中午不吃花生面、别加香菜", `{"meal":"lunch","exclusions":["不吃花生面","别加香菜"]}`, true},
+		{"two independent exclusions", "中午不吃花生面，别加香菜", `{"meal":"lunch","exclusions":["别加香菜","不吃花生面"]}`, true},
+		{"omit second exclusion", "中午不吃花生面，别加香菜", `{"meal":"lunch","exclusions":["不吃花生面"]}`, false},
+		{"repeat one instead of the other", "中午不吃花生面，别加香菜", `{"meal":"lunch","exclusions":["不吃花生面","不吃花生面"]}`, false},
+		{"ingredient alone", allergy, withExclusions(`["花生"]`), false},
+		{"omit allergy", allergy, valid, false},
+		{"duplicate ingredient", "中午想吃面，最多十五块，别放花生", withExclusions(`["花生","别放花生"]`), false},
+		{"alter allergy budget", allergy, strings.Replace(withExclusions(`["我对花生过敏"]`), "15", "50", 1), false},
 		{"omit budget", request, `{"meal":"lunch","keyword":"面"}`, false},
 		{"alter budget", request, strings.Replace(valid, "15", "50", 1), false},
 		{"lower bound", "中午想来碗面，至少十五块", valid, false},

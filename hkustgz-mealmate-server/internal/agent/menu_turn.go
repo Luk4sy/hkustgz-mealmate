@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,7 +62,20 @@ func (t *mealTurn) query(ctx context.Context, args menuArgs) (menu.PersonalCandi
 			return menu.PersonalCandidates{}, clarify()
 		}
 	} else {
-		if !args.matchesSpeech(t.in.Text, c) || (t.bound && !args.matchesFixed(t.criteria)) {
+		if !args.matchesSpeech(t.in.Text, c) {
+			// Quote the user's wording, never a diagnosis or a model-generated food.
+			for _, part := range speechPart.FindAllString(t.in.Text, -1) {
+				if !strings.Contains(part, "过敏") {
+					continue
+				}
+				_, clause := spokenExclusion(part)
+				if clause == "" || !slices.Contains(args.Exclusions, clause) || allergyQuestion.MatchString(t.in.Text) {
+					return menu.PersonalCandidates{}, &menuOutcome{"clarification", "你提到“" + strings.TrimSpace(part) + "”。这餐需要排除哪些食材？"}
+				}
+			}
+			return menu.PersonalCandidates{}, clarify()
+		}
+		if t.bound && !args.matchesFixed(t.criteria) {
 			return menu.PersonalCandidates{}, clarify()
 		}
 		if len(args.Exclusions) > 0 {

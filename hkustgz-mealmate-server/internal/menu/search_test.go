@@ -163,7 +163,7 @@ func TestDislikedCandidatesAreScopedToOwner(t *testing.T) {
 	}
 }
 
-func TestSingleMealCategoriesLeavePublicMenuAccessible(t *testing.T) {
+func TestSingleMealExclusionsLeavePublicMenuAccessible(t *testing.T) {
 	db, exec := seedOpenMenu(t)
 	for _, file := range []string{"002_users.sql", "006_food_feedback.sql"} {
 		migration, err := os.ReadFile("../../migrations/" + file)
@@ -174,28 +174,32 @@ func TestSingleMealCategoriesLeavePublicMenuAccessible(t *testing.T) {
 	}
 	exec("INSERT INTO app_user VALUES('a','alice','test','now')")
 	exec("INSERT INTO user_profile VALUES('a','面','无忌口','now')")
-	exec(`UPDATE food SET name='加料牛肉面', variants_json='[{"variant_id":"v","price_yuan":5,"active":true}]'`)
+	exec(`UPDATE food SET variants_json='[{"variant_id":"v","price_yuan":5,"active":true}]'`)
 	noon := time.Date(2026, 11, 20, 4, 0, 0, 0, time.UTC)
 	budget := 5.0
 	for _, tc := range []struct {
-		label     string
-		category  any
-		wantMeals int
+		name, keyword string
+		category      any
+		wantMeals     int
 	}{
-		{"加面", "加面", 0}, {"加料", "加料", 0}, {"另加类", "另加类", 0},
-		{"普通面食", "面食", 1}, {"未分类", nil, 1},
+		{"加拉面", "面", "加面", 0}, {"加料牛肉面", "面", "加料", 0}, {"另加面条", "面", "另加类", 0},
+		{"加料牛肉面", "面", "面食", 1}, {"清汤面", "面", nil, 1},
+		{"白米饭", "饭", "米饭飘香", 0}, {"原盅蒸饭", "饭", "营养主食", 0},
+		{"火山岩石板米饭", "饭", "中华面食", 0}, {"米饭", "饭", nil, 0}, {"白饭", "饭", nil, 0},
+		{"扬州炒饭", "饭", "炒粉面饭类", 1}, {"番茄炒蛋盖饭", "饭", "盖浇饭类", 1},
+		{"冬菇鸡腿肉饭（单点）", "饭", "原盅蒸饭", 1}, {"白米饭配卤牛肉套餐", "饭", "米饭飘香", 1},
 	} {
-		t.Run(tc.label, func(t *testing.T) {
-			exec("UPDATE food SET category=? WHERE id='f'", tc.category)
-			public, err := SearchOpenWithinBudget(t.Context(), db, "面", noon, budget)
+		t.Run(tc.name, func(t *testing.T) {
+			exec("UPDATE food SET name=?,category=? WHERE id='f'", tc.name, tc.category)
+			public, err := SearchOpenWithinBudget(t.Context(), db, tc.keyword, noon, budget)
 			if err != nil || len(public) != 1 || public[0].ID != "f" {
 				t.Fatalf("public search: %+v, %v", public, err)
 			}
 			detail, err := ReadDetail(t.Context(), db, "f")
-			if err != nil || detail.ID != "f" || detail.Name != "加料牛肉面" {
+			if err != nil || detail.ID != "f" || detail.Name != tc.name {
 				t.Fatalf("detail: %+v, %v", detail, err)
 			}
-			got, err := SearchOpenForUser(t.Context(), db, "a", "面", noon, &budget)
+			got, err := SearchOpenForUser(t.Context(), db, "a", tc.keyword, noon, &budget)
 			if err != nil || got.Status != CandidatesReady || len(got.Items) != tc.wantMeals {
 				t.Fatalf("single-meal candidates: got %d, want %d, status %s, error %v", len(got.Items), tc.wantMeals, got.Status, err)
 			}
