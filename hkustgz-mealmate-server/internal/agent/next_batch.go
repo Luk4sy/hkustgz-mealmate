@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"time"
 
@@ -9,8 +10,7 @@ import (
 )
 
 // A location follow-up is handled before this point and never starts a search.
-func (t *mealTurn) prepare(ctx context.Context, allowSpeech bool) error {
-	command := strings.TrimRight(strings.TrimSpace(t.in.Text), "。.!！?？…")
+func (t *mealTurn) prepare(ctx context.Context, command string, allowSpeech bool) error {
 	switch command {
 	case "再便宜一点", "便宜一点", "再便宜点", "便宜点":
 		return &menuOutcome{"clarification", "这餐最多想花多少元？请把用餐时段、想吃的菜和新的预算上限一起告诉我。"}
@@ -28,12 +28,61 @@ func (t *mealTurn) prepare(ctx context.Context, allowSpeech bool) error {
 		t.exclusions, t.seen = state.Exclusions, state.Seen
 		return nil
 	}
-	t.in.MealSearchChange.Set(nil)
-	t.criteria, t.fixed = parseMeal(t.in.Text, t.now)
-	if !t.fixed && (!allowSpeech || unsupportedFollowup.MatchString(t.in.Text)) {
+	t.criteria, t.fixed = parseMeal(command, t.now)
+	// A recognized new meal replaces the previous one, even if it then needs
+	// clarification. Unbound or unrelated text has no authority over that state.
+	if t.fixed || isDatedMealRequest(command, t.now) {
+		t.in.MealSearchChange.Set(nil)
+	}
+	if !t.fixed && (!allowSpeech || unsupportedFollowup.MatchString(command)) {
 		return &menuOutcome{"clarification", "当前支持单餐菜单查询，例如“午饭 15 元以内吃什么”。这条请求的条件还无法全部核对。"}
 	}
 	return nil
+}
+
+// Capture the date separately from the meal so a first-person subject can
+// occur before the date, before the meal, or with the order verb.
+var datedMealLead = regexp.MustCompile(`^(?:我(?:打算|准备|想要|想|要)?\s*)?(明天|后天|昨天)\s*(?:我\s*)?`)
+var orderStart = regexp.MustCompile(`^(?:我)?(?:想要|打算|想|要)?(?:吃|来一?[份碗盘杯])`)
+
+// Look for an order following an explicit meal, possibly preceded by a budget
+// or exclusion. This identifies a new search without approving its constraints.
+func startsMealOrder(text string) bool {
+	meal := mealClause.FindStringIndex(text)
+	if meal == nil || meal[0] != 0 {
+		return false
+	}
+	for _, part := range speechPart.FindAllString(text[meal[1]:], -1) {
+		part = strings.TrimSpace(part)
+		if budget := budgetClause.FindStringIndex(part); budget != nil && budget[0] == 0 {
+			part = strings.TrimSpace(part[budget[1]:])
+		}
+		if orderStart.MatchString(part) {
+			return true
+		}
+		if part == "" {
+			continue
+		}
+		if exclusion := explicitExclusion.FindStringIndex(part); exclusion == nil || exclusion[0] != 0 {
+			return false
+		}
+	}
+	return false
+}
+
+func isDatedMealRequest(text string, now time.Time) bool {
+	lead := datedMealLead.FindStringSubmatch(text)
+	if lead == nil {
+		return false
+	}
+	meal := text[len(lead[0]):]
+	day := lead[1]
+	if day != "昨天" && startsMealOrder(meal) {
+		return true
+	}
+	// Short requests such as “明天午饭15元以内” can omit the order verb.
+	_, recognized := parseMeal(meal, now)
+	return recognized
 }
 
 func (t *mealTurn) saveSearch(cards []card) {

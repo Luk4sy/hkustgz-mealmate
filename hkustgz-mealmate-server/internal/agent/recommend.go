@@ -157,14 +157,20 @@ const recommendationTarget = 3
 func recommendation(db *sql.DB, clock func() time.Time, allowSpeech bool, selectIDs selector) Runner {
 	return func(ctx context.Context, in Request) (json.RawMessage, error) {
 		a := answer{Cards: []card{}, Alternatives: []card{}, Warnings: []string{}, Sources: []json.RawMessage{}}
-		if secondCardLocation.MatchString(strings.TrimSpace(in.Text)) {
+		command := routingText(in.Text)
+		if secondCardLocation.MatchString(command) {
 			if err := a.locateSecondCard(ctx, db, in); err != nil {
 				return nil, err
 			}
 			return json.Marshal(a)
 		}
+		if handled, err := a.respondToQuestion(ctx, db, in, command); err != nil {
+			return nil, err
+		} else if handled {
+			return json.Marshal(a)
+		}
 		turn := mealTurn{db: db, in: in, now: clock()}
-		err := turn.prepare(ctx, allowSpeech)
+		err := turn.prepare(ctx, command, allowSpeech)
 		var selected []candidate
 		if err == nil {
 			emit(in, Progress, "正在按账号资料、营业时段和预算查询菜单。")
@@ -199,25 +205,9 @@ func recommendation(db *sql.DB, clock func() time.Time, allowSpeech bool, select
 				reason += fmt.Sprintf("该规格在 %.2f 元预算内。", *c.budget)
 			}
 			entry := card{CardID: id, FoodID: d.ID, VariantID: id, RestaurantID: d.RestaurantID, Name: d.Name, Variant: v.Name, Price: v.PriceYuan, Currency: "CNY", Restaurant: d.RestaurantName, Location: d.Location, Image: d.ImageURL, Reason: reason, Annotations: []string{}, SourceIDs: []string{}}
-			localIDs := map[string]bool{}
-			for _, group := range [][]json.RawMessage{d.RestaurantSources, d.FoodSources, v.Sources} {
-				for _, raw := range group {
-					var src struct {
-						ID string `json:"source_id"`
-					}
-					if err := json.Unmarshal(raw, &src); err != nil {
-						return nil, err
-					}
-					if src.ID == "" || localIDs[src.ID] {
-						continue
-					}
-					localIDs[src.ID] = true
-					entry.SourceIDs = append(entry.SourceIDs, src.ID)
-					if !sources[src.ID] {
-						a.Sources = append(a.Sources, raw)
-						sources[src.ID] = true
-					}
-				}
+			entry.SourceIDs, err = a.addSources(sources, d.RestaurantSources, d.FoodSources, v.Sources)
+			if err != nil {
+				return nil, err
 			}
 			a.Cards = append(a.Cards, entry)
 		}
@@ -234,4 +224,29 @@ func recommendation(db *sql.DB, clock func() time.Time, allowSpeech bool, select
 		a.say(in, fmt.Sprintf("找到 %d 道符合条件的菜。", len(a.Cards)))
 		return json.Marshal(a)
 	}
+}
+
+func (a *answer) addSources(seen map[string]bool, groups ...[]json.RawMessage) ([]string, error) {
+	ids := []string{}
+	local := map[string]bool{}
+	for _, group := range groups {
+		for _, raw := range group {
+			var src struct {
+				ID string `json:"source_id"`
+			}
+			if err := json.Unmarshal(raw, &src); err != nil {
+				return nil, err
+			}
+			if src.ID == "" || local[src.ID] {
+				continue
+			}
+			local[src.ID] = true
+			ids = append(ids, src.ID)
+			if !seen[src.ID] {
+				seen[src.ID] = true
+				a.Sources = append(a.Sources, raw)
+			}
+		}
+	}
+	return ids, nil
 }

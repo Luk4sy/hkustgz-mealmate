@@ -93,6 +93,7 @@ func (t *mealTurn) query(ctx context.Context, args menuArgs) (menu.PersonalCandi
 			return menu.PersonalCandidates{}, clarify()
 		}
 		if !t.bound {
+			t.in.MealSearchChange.Set(nil)
 			t.criteria = c
 			t.bound = true
 			t.exclusions = args.Exclusions

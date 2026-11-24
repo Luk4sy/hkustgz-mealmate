@@ -111,9 +111,15 @@ func TestNextBatchChat(t *testing.T) {
 		}
 	}
 	const first = "晚饭12元以内吃饭"
-	for _, tc := range []struct{ name, followup, next string }{
-		{"clarify cheaper", "再便宜一点", "换一批"},
-		{"Chinese ellipsis", "", "换一批……"},
+	for _, tc := range []struct{ name, followup, kind, next string }{
+		{"clarify cheaper", "再便宜一点", "clarification", "换一批"},
+		{"book recommendation is outside scope", "推荐一本小说", "answer", "换一批"},
+		{"question about breakfast hours", "明天早餐几点营业", "clarification", "换一批"},
+		{"stall hours after mentioning noodles", "明天早餐吃面的档口几点营业？", "clarification", "换一批"},
+		{"stall hours with subject", "我明天早餐想吃牛肉面的那家店什么时候开门？", "clarification", "换一批"},
+		{"interview is outside scope", "帮我准备明天的面试", "answer", "换一批"},
+		{"unconfirmed meal-like wording", "便宜的是什么意思", "clarification", "换一批"},
+		{"Chinese ellipsis", "", "", "换一批……"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			previous := conv
@@ -132,7 +138,7 @@ func TestNextBatchChat(t *testing.T) {
 			}
 			before := readState()
 			if tc.followup != "" {
-				if out := send("clarify", tc.followup); out.Kind != "clarification" || len(out.Cards) != 0 {
+				if out := send("clarify", tc.followup); out.Kind != tc.kind || len(out.Cards) != 0 {
 					t.Fatal(out)
 				}
 				if !reflect.DeepEqual(before, readState()) {
@@ -210,10 +216,33 @@ func TestNextBatchChat(t *testing.T) {
 	}
 	token = alice
 	conv = original
-	seen = map[string]bool{}
-	check(send("reset", first), 3)
-	if send("changed", "明天早餐吃什么").Kind != "clarification" || send("after", "换一批").Kind != "clarification" {
-		t.Fatal("old search reused")
+	for _, nextMeal := range []string{
+		"明天早餐吃什么", "请问明天早餐吃什么", "你好，请问，明天早餐吃什么？", "来一份面",
+		"我明天早餐想吃牛肉面", "明天我早餐想吃牛肉面", "明天早餐我想吃牛肉面", "我打算明天早餐吃牛肉面",
+		"明天早餐吃面，不要花生", "明天早餐想吃牛肉面", "明天早餐预算十五块，想吃牛肉面", "明天早餐不要花生，想吃牛肉面",
+	} {
+		t.Run(nextMeal, func(t *testing.T) {
+			previous := conv
+			conv = newConv(token)
+			defer func() { conv = previous }()
+			if out := send("first", first); len(out.Cards) != 3 {
+				t.Fatal(out)
+			}
+			out := send("changed", nextMeal)
+			if out.Kind != "clarification" || len(out.Cards) != 0 {
+				t.Fatal(out)
+			}
+			if nextMeal == "来一份面" && !(strings.Contains(out.Text, "餐") && strings.Contains(out.Text, "面")) {
+				t.Fatal("missing meal clarification", out)
+			}
+			state, err := conversation.ReadMealSearch(t.Context(), db, "a", strings.TrimPrefix(conv, "conversations/"))
+			if err != nil || state != nil {
+				t.Errorf("old dinner state survived: %+v, %v", state, err)
+			}
+			if out := send("after", "换一批"); out.Kind != "clarification" || len(out.Cards) != 0 {
+				t.Fatal("reused dinner", out)
+			}
+		})
 	}
 
 	t.Run("owner, eligibility changes and transaction rollback", func(t *testing.T) {
