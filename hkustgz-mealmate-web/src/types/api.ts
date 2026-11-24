@@ -82,3 +82,85 @@ export interface Health {
   status: 'ok'
   service: 'mealmate-server'
 }
+
+export interface Card {
+  card_id: string
+  food_id: string
+  variant_id: string
+  restaurant_id: string | null
+  food_name: string
+  variant_name: string | null
+  price_yuan: number | null
+  currency: string | null
+  restaurant_name: string | null
+  location: string | null
+  image_url: string | null
+  reason: string | null
+  annotations: string[]
+  source_ids: string[]
+}
+
+export interface Source {
+  source_id: string
+  type: string | null
+  name: string | null
+  url: string | null
+  evidence_ref: string | null
+  collected_at: string | null
+  scope: string | null
+}
+
+export interface FoodVariant {
+  variant_id: string
+  name: string | null
+  price_yuan: number | null
+  active: boolean
+}
+
+export interface FoodDetail {
+  food_id: string
+  food_name: string
+  restaurant_id: string
+  restaurant_name: string | null
+  location: string | null
+  category: string | null
+  image_url: string | null
+  currency: string | null
+  active: boolean
+  restaurant_active: boolean
+  review_hold: boolean
+  variants: FoodVariant[]
+  tags: string[]
+  sources: Source[]
+}
+
+export interface FoodSearchPage {
+  items: FoodDetail[]
+}
+
+export type FeedbackValue = 'liked' | 'disliked' | null
+
+export interface FoodFeedback {
+  food_id: string
+  value: FeedbackValue
+  updated_at: string | null
+}
+
+export interface MealChoice {
+  choice_id: string
+  client_choice_id: string
+  food_id: string
+  variant_id: string
+  created_at: string
+}
+
+export interface ListedChoice extends MealChoice {
+  food_name: string
+  restaurant_name: string
+  variant_name: string | null
+}
+
+export interface ChoicePage {
+  items: ListedChoice[]
+  next_cursor: string | null
+}

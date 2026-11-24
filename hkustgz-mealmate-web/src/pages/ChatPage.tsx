@@ -10,10 +10,13 @@ import {
 } from '../services/http.ts'
 import { submitChatMessage } from '../services/chat.ts'
 import type { Accepted } from '../services/chat.ts'
+import { parseCards } from '../services/contracts.ts'
 import { recoverTurn } from '../features/recovery.ts'
 import { hasLiveTurn, mergeMessages } from '../features/history.ts'
 import { createClientMessageId } from '../features/ids.ts'
 import { describeError } from '../features/errors.ts'
+import { formatClock, formatDateTime } from '../features/format.ts'
+import { FoodActionsContext, useFoodActions } from '../features/useFoodActions.ts'
 import type {
   ChatError,
   ChatResult,
@@ -31,6 +34,11 @@ import {
   saveConversationId,
   savePendingSend,
 } from '../features/localState.ts'
+import { ResultView } from '../components/ResultView.tsx'
+import { FoodDetail } from '../components/FoodDetail.tsx'
+import { MenuSearch } from '../components/MenuSearch.tsx'
+import { Sheet } from '../components/Sheet.tsx'
+import { choiceLabelText } from '../components/FoodControls.tsx'
 
 interface ChatPageProps {
   api: Api
@@ -39,6 +47,8 @@ interface ChatPageProps {
   username: string
   storage: StorageLike | null
   onUnauthorized: () => void
+  onOpenProfile: () => void
+  onLogout: () => void
 }
 
 type LivePhase = 'submitting' | 'streaming' | 'recovering' | 'unconfirmed' | 'failed' | 'completed'
@@ -59,30 +69,10 @@ interface LiveTurn {
 
 const PAGE_SIZE = 50
 const MAX_TEXT = 4000
+const STARTER = '午饭 15 元以内吃面'
 
 function isBlockingPhase(phase: LivePhase): boolean {
   return phase === 'submitting' || phase === 'streaming' || phase === 'recovering' || phase === 'unconfirmed'
-}
-
-function kindLabel(kind: string): string {
-  switch (kind) {
-    case 'recommendation': return '推荐'
-    case 'clarification': return '需要确认'
-    case 'answer': return '回答'
-    case 'no_results': return '没有结果'
-    default: return kind
-  }
-}
-
-function formatTime(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function sleep(milliseconds: number, signal?: AbortSignal): Promise<void> {
@@ -107,108 +97,59 @@ function genericError(message: string): ChatError {
   return { code: 'agent_error', message, retryable: true }
 }
 
-function ProcessPanel({ steps, emptyText }: { steps: string[]; emptyText: string }): React.JSX.Element {
+function ProcessPanel({ steps, live }: { steps: string[]; live: boolean }): React.JSX.Element | null {
+  if (steps.length === 0) return null
   return (
-    <details className="process-panel">
+    <details className="process">
       <summary>
-        <span>处理过程</span>
-        <span className="process-count">{steps.length > 0 ? `${steps.length} 条` : '展开'}</span>
+        <span>处理过程 · {steps.length} 步</span>
+        {live ? <span className="process-now">{steps[steps.length - 1]}</span> : null}
       </summary>
-      {steps.length > 0 ? (
-        <ol className="process-list">
-          {steps.map((step, index) => <li key={`${index}-${step}`}>{step}</li>)}
-        </ol>
-      ) : <p className="process-empty">{emptyText}</p>}
+      <ol>
+        {steps.map((step, index) => <li key={`${index}-${step}`}>{step}</li>)}
+      </ol>
     </details>
   )
 }
 
-function textField(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null
+function ErrorView({ error }: { error: ChatError }): React.JSX.Element {
+  return (
+    <div className="alert" role="alert">
+      <p>{error.message}</p>
+      <p className="micro-status">{error.retryable ? '可以再试一次。' : '请调整后重新发送。'}</p>
+    </div>
+  )
 }
 
-interface DisplayCard {
-  key: string
-  foodName: string
-  variantName: string | null
-  price: string
-  restaurantName: string | null
-  location: string | null
-  reason: string | null
-}
-
-function toDisplayCard(value: unknown, index: number): DisplayCard | null {
-  if (typeof value !== 'object' || value === null) return null
-  const card = value as Record<string, unknown>
-  const foodName = textField(card.food_name)
-  if (!foodName) return null
-  const price = typeof card.price_yuan === 'number' && Number.isFinite(card.price_yuan)
-    ? `${card.currency === 'CNY' ? '¥' : ''}${card.price_yuan.toFixed(2)}`
-    : '价格未知'
-  return {
-    key: textField(card.card_id) ?? String(index),
-    foodName,
-    variantName: textField(card.variant_name),
-    price,
-    restaurantName: textField(card.restaurant_name),
-    location: textField(card.location),
-    reason: textField(card.reason),
+function Icon({ name }: { name: 'menu' | 'search' | 'plus' | 'refresh' | 'send' }): React.JSX.Element {
+  const paths: Record<string, string> = {
+    menu: 'M4 7h16M4 12h16M4 17h16',
+    search: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM20 20l-4-4',
+    plus: 'M12 5v14M5 12h14',
+    refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6',
+    send: 'M5 12h13M13 6l6 6-6 6',
   }
-}
-
-function ResultCards({ cards }: { cards: unknown[] }): React.JSX.Element | null {
-  const displayCards = cards.map(toDisplayCard).filter((card): card is DisplayCard => card !== null)
-  if (displayCards.length === 0) return null
   return (
-    <ul className="result-cards" aria-label="菜品卡片">
-      {displayCards.map((card) => (
-        <li key={card.key} className="food-card">
-          <div className="card-image-placeholder" aria-hidden="true">暂无图片</div>
-          <div className="card-body">
-            <div className="card-heading">
-              <strong>{card.foodName}</strong>
-              <span className="card-price">{card.price}</span>
-            </div>
-            <p className="card-meta">
-              {card.variantName ? `${card.variantName} · ` : ''}
-              {card.restaurantName ?? '餐厅未知'}
-              {card.location ? ` · ${card.location}` : ' · 位置未知'}
-            </p>
-            {card.reason ? <p className="card-reason">{card.reason}</p> : null}
-          </div>
-        </li>
-      ))}
-    </ul>
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d={paths[name]} />
+    </svg>
   )
 }
 
-function ResultDetails({ result }: { result: ChatResult }): React.JSX.Element {
-  return (
-    <div className="result-details">
-      <div className="result-meta">
-        <span className="kind-chip">{kindLabel(result.kind)}</span>
-        {result.partial ? <span className="kind-chip partial">部分结果</span> : null}
-      </div>
-      {result.warnings.length > 0 ? (
-        <ul className="warning-list">
-          {result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-        </ul>
-      ) : null}
-      <ResultCards cards={result.cards} />
-    </div>
-  )
+/** The newest completed recommendation with cards in this conversation, if any. */
+function latestRecommendation(messages: Message[], live: LiveTurn | null): ChatResult | null {
+  if (live?.phase === 'completed' && live.result?.kind === 'recommendation' && parseCards(live.result.cards).length > 0) {
+    return live.result
+  }
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const result = messages[index].result
+    if (messages[index].role === 'assistant' && result?.kind === 'recommendation' && parseCards(result.cards).length > 0) {
+      return result
+    }
+  }
+  return null
 }
-
-function ErrorDetails({ error }: { error: ChatError }): React.JSX.Element {
-  return (
-    <div className="inline-error">
-      <strong>{error.code}</strong>
-      <span>{error.message}</span>
-    </div>
-  )
-}
-
-export function ChatPage({ api, http, token, username, storage, onUnauthorized }: ChatPageProps): React.JSX.Element {
+export function ChatPage({ api, http, token, username, storage, onUnauthorized, onOpenProfile, onLogout }: ChatPageProps): React.JSX.Element {
   const onUnauthorizedRef = useRef(onUnauthorized)
   onUnauthorizedRef.current = onUnauthorized
 
@@ -341,11 +282,18 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized }
     void beginRecovery(current)
   }, [pending, activeId])
 
+  // Follow new content only while the reader is already at the bottom, so
+  // scrolling up to re-read an earlier batch is not interrupted.
+  const stickToBottomRef = useRef(true)
   useEffect(() => {
     const element = messageListRef.current
-    if (!element) return
+    if (!element || !stickToBottomRef.current) return
     element.scrollTop = element.scrollHeight
-  }, [messages.length, live?.phase, live?.result, live?.error, historyLoading])
+  }, [messages.length, live?.phase, live?.result, live?.error, live?.draftText, live?.processSteps.length, historyLoading])
+
+  useEffect(() => {
+    stickToBottomRef.current = true
+  }, [activeId])
 
   function updateLive(clientMessageId: string, patch: Partial<LiveTurn>): void {
     setLive((current) => {
@@ -553,6 +501,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized }
       setPending(record)
     }
 
+    stickToBottomRef.current = true
     setLive({
       conversationId: record.conversationId,
       clientMessageId: record.clientMessageId,
@@ -819,184 +768,255 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized }
     && !overLimit
     && input.trim().length > 0
 
-  function liveStatusText(current: LiveTurn): string {
-    if (current.phase === 'submitting') return '正在发送…'
-    if (current.phase === 'streaming') {
-      const latestStep = current.processSteps[current.processSteps.length - 1]
-      return latestStep ? `正在回复：${latestStep}` : '正在回复…'
-    }
-    if (current.phase === 'recovering') return '正在确认结果…'
-    if (current.phase === 'unconfirmed') return '暂时无法确认结果'
-    if (current.phase === 'failed') return '这条消息处理失败'
-    return '已收到结果'
+  const foodActions = useFoodActions({ api, token, username, storage, onUnauthorized: () => onUnauthorizedRef.current() })
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const composerRef = useRef<HTMLTextAreaElement | null>(null)
+
+  useEffect(() => {
+    const element = composerRef.current
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = `${Math.min(element.scrollHeight, 160)}px`
+  }, [input])
+
+  function sendQuick(text: string): void {
+    if (blocking || !activeId) return
+    void sendMessage(text)
   }
 
-  return (
-    <div className="chat-layout">
-      <aside className="conversation-sidebar" aria-label="会话列表">
-        <div className="sidebar-heading">
-          <h2>会话</h2>
-          <button type="button" className="button small primary" onClick={() => void handleCreateConversation()} disabled={creating}>
-            {creating ? '新建中…' : '＋ 新会话'}
-          </button>
-        </div>
-        {conversationsLoading ? <p className="muted">正在加载会话…</p> : null}
+  function applyStarter(): void {
+    setInput(STARTER)
+    window.requestAnimationFrame(() => {
+      const element = composerRef.current
+      if (!element) return
+      element.focus()
+      element.setSelectionRange(STARTER.length, STARTER.length)
+    })
+  }
+
+  const activeConversation = conversations.find((item) => item.conversation_id === activeId) ?? null
+  const latestRec = activeId && !historyLoading ? latestRecommendation(messages, liveForActive) : null
+  const latestRecCards = latestRec ? parseCards(latestRec.cards).length : 0
+  const pendingChoices = foodActions.book.pending
+  const confirmedChoices = foodActions.book.confirmed
+
+  function liveStatusText(current: LiveTurn): string {
+    if (current.phase === 'submitting') return '正在发送…'
+    if (current.phase === 'streaming') return '正在回复…'
+    if (current.phase === 'recovering') return '正在确认结果…'
+    if (current.phase === 'unconfirmed') return '结果待确认'
+    if (current.phase === 'failed') return '处理失败'
+    return ''
+  }
+
+  const sidebar = (
+    <div className="rail-inner">
+      <div className="brand">
+        <span className="brand-name">MealMate</span>
+        <span className="brand-sub">港科广校园餐单</span>
+      </div>
+      <div className="rail-actions">
+        <button
+          type="button"
+          className="button primary block"
+          onClick={() => { setDrawerOpen(false); void handleCreateConversation() }}
+          disabled={creating}
+        >
+          <Icon name="plus" /> {creating ? '新建中…' : '新会话'}
+        </button>
+        <button type="button" className="button secondary block" onClick={() => { setDrawerOpen(false); setSearchOpen(true) }}>
+          <Icon name="search" /> 搜菜单
+        </button>
+      </div>
+
+      <nav className="rail-section" aria-label="会话">
+        <h2 className="section-label">会话</h2>
+        {conversationsLoading ? <p className="muted small">正在加载…</p> : null}
         {conversationsError ? (
-          <div className="inline-error-block">
-            <p className="form-error" role="alert">{conversationsError}</p>
-            <button type="button" className="button small ghost" onClick={() => setConversationsAttempt((value) => value + 1)}>
-              重试
-            </button>
+          <div className="alert small" role="alert">
+            <p>{conversationsError}</p>
+            <button type="button" className="text-button" onClick={() => setConversationsAttempt((value) => value + 1)}>重试</button>
           </div>
         ) : null}
         {!conversationsLoading && !conversationsError && conversations.length === 0 ? (
-          <p className="muted">还没有会话。新建一个，开始问今天吃什么。</p>
+          <p className="muted small">还没有会话。</p>
         ) : null}
-        <ul className="conversation-list">
+        <ul className="conversations">
           {conversations.map((conversation) => (
             <li key={conversation.conversation_id}>
               <button
                 type="button"
-                className={conversation.conversation_id === activeId ? 'conversation-item active' : 'conversation-item'}
-                onClick={() => selectConversation(conversation.conversation_id)}
-                aria-current={conversation.conversation_id === activeId ? 'true' : undefined}
+                className={conversation.conversation_id === activeId ? 'conversation is-active' : 'conversation'}
+                aria-current={conversation.conversation_id === activeId ? 'page' : undefined}
+                onClick={() => { setDrawerOpen(false); selectConversation(conversation.conversation_id) }}
               >
-                <span>{formatTime(conversation.created_at)}</span>
-                <small>{conversation.conversation_id.slice(0, 8)}</small>
+                <span>{formatDateTime(conversation.created_at)}</span>
+                {live && live.conversationId === conversation.conversation_id && live.phase !== 'completed' ? (
+                  <span className="conversation-flag">{liveStatusText(live)}</span>
+                ) : null}
               </button>
             </li>
           ))}
         </ul>
-      </aside>
+      </nav>
 
-      <section className="chat-panel" aria-labelledby="chat-title">
-        <div className="chat-topbar">
-          <div>
-            <p className="eyebrow">MealMate 对话</p>
-            <h1 id="chat-title">今天吃什么？</h1>
+        <section className="rail-section" aria-label="我的选择">
+          <div className="row">
+            <h2 className="section-label">我的选择</h2>
+            <button type="button" className="text-button" onClick={foodActions.refreshChoices}>刷新选择</button>
           </div>
-          <div className="button-row compact">
-            <button type="button" className="button small ghost" onClick={() => void handleRefreshHistory()} disabled={!activeId || refreshing}>
-              {refreshing ? '刷新中…' : '刷新历史'}
-            </button>
-            <button type="button" className="button small primary" onClick={() => void handleCreateConversation()} disabled={creating}>
-              {creating ? '新建中…' : '新会话'}
-            </button>
-          </div>
-        </div>
-
-        <div className="mobile-conversation-picker">
-          <label className="field inline-field">
-            <span>当前会话</span>
-            <select
-              value={activeId ?? ''}
-              onChange={(event) => selectConversation(event.target.value)}
-              disabled={conversationsLoading}
-            >
-              {activeId && !conversations.some((item) => item.conversation_id === activeId) ? (
-                <option value={activeId}>{formatTime(initialConversation ?? '') || '已保存的会话'}</option>
-              ) : null}
-              {conversations.map((conversation) => (
-                <option key={conversation.conversation_id} value={conversation.conversation_id}>
-                  {formatTime(conversation.created_at)} · {conversation.conversation_id.slice(0, 8)}
-                </option>
-              ))}
-              {!activeId && conversations.length === 0 ? <option value="">还没有会话</option> : null}
-            </select>
-          </label>
-        </div>
-
-        {notice ? (
-          <div className="notice-banner" role="status">
-            <span>{notice}</span>
-            <button type="button" className="link-button" onClick={() => setNotice(null)}>关闭</button>
-          </div>
-        ) : null}
-
-        {crossConversationLive ? (
-          <div className="notice-banner attention" role="status">
-            <span>
-              {crossConversationLive.phase === 'unconfirmed'
-                ? '另一个会话有未确认的消息。'
-                : crossConversationLive.phase === 'failed'
-                  ? '另一个会话有一条失败的消息。'
-                  : '另一个会话还有一条消息待处理。'}
-            </span>
-            <button type="button" className="link-button" onClick={() => selectConversation(crossConversationLive.conversationId)}>
-              回到该会话
-            </button>
-          </div>
-        ) : null}
-
-        {!activeId ? (
-          <div className="chat-empty">
-            <h2>先创建一个会话</h2>
-            <p>创建后就可以描述口味、预算和忌口，向 MealMate 提问。</p>
-            <button type="button" className="button primary" onClick={() => void handleCreateConversation()} disabled={creating}>
-              {creating ? '正在创建…' : '新建会话'}
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="message-list" ref={messageListRef} aria-live="polite">
-              {historyLoading ? (
-                <div className="history-loading" role="status">
-                  <div className="spinner" aria-hidden="true" />
-                  正在加载历史…
+          {foodActions.listNotice ? <p role="status">{foodActions.listNotice}</p> : null}
+          <ul className="my-choices">
+            {pendingChoices.map((item) => (
+              <li key={item.clientChoiceId} className="my-choice pending">
+                <p>{choiceLabelText(item.label)}</p>
+                <p className="micro-status warn">{item.localStatus === 'conflict' ? '记录冲突，已停止重试' : '待确认'}</p>
+                <div className="row">
+                  {item.localStatus !== 'conflict' ? (
+                    <button type="button" className="text-button" disabled={foodActions.busyChoice.has(item.foodId)} onClick={() => foodActions.resume(item)}>确认</button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="text-button quiet"
+                    onClick={() => {
+                      if (window.confirm('清除后本机将无法再确认这条选择；服务器上若已记录不会被删除。确定清除？')) foodActions.discard(item)
+                    }}
+                  >
+                    清除本地记录
+                  </button>
                 </div>
+                {foodActions.choiceMessage[item.foodId] ? <p className="micro-status">{foodActions.choiceMessage[item.foodId]}</p> : null}
+              </li>
+            ))}
+            {confirmedChoices.slice().reverse().map((item) => (
+              <li key={item.choiceId} className="my-choice">
+                <p>{choiceLabelText(item.label)}</p>
+                <p className="micro-status">{item.undoUnconfirmed ? '撤销待确认' : `已选 · ${formatDateTime(item.createdAt)}`}</p>
+                <div className="row">
+                  <button type="button" className="text-button" disabled={!foodActions.canPersist || foodActions.busyChoice.has(item.foodId)} onClick={() => foodActions.undo(item)}>
+                    {item.undoUnconfirmed ? '再次撤销' : '撤销'}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+      <div className="rail-footer">
+        <span className="account" title={username}>{username}</span>
+        <button type="button" className="text-button" onClick={() => { setDrawerOpen(false); onOpenProfile() }}>口味与忌口</button>
+        <button type="button" className="text-button quiet" onClick={onLogout}>退出</button>
+      </div>
+    </div>
+  )
+
+  return (
+    <FoodActionsContext.Provider value={foodActions}>
+      <div className="chat-app">
+        <aside className="rail" aria-label="导航">{sidebar}</aside>
+
+        <section className="chat" aria-labelledby="chat-title">
+          <header className="chat-bar">
+            <button type="button" className="icon-button only-mobile" onClick={() => setDrawerOpen(true)} aria-label="打开会话与菜单">
+              <Icon name="menu" />
+            </button>
+            <div className="chat-bar-title">
+              <h1 id="chat-title">今天吃什么</h1>
+              <p className="muted small">{activeConversation ? `会话 · ${formatDateTime(activeConversation.created_at)}` : activeId ? '当前会话' : '还没有会话'}</p>
+            </div>
+            <button type="button" className="icon-button" onClick={() => void handleRefreshHistory()} disabled={!activeId || refreshing} aria-label="刷新历史" title="刷新历史">
+              <Icon name="refresh" />
+            </button>
+            <button type="button" className="icon-button only-mobile" onClick={() => setSearchOpen(true)} aria-label="搜菜单">
+              <Icon name="search" />
+            </button>
+          </header>
+
+          {storage === null ? <p className="banner warn" role="status">浏览器本地存储不可用：无法安全保存待确认消息和选择，发送与“就吃这个”已停用。</p> : null}
+          {notice ? (
+            <div className="banner" role="status">
+              <span>{notice}</span>
+              <button type="button" className="text-button" onClick={() => setNotice(null)}>关闭</button>
+            </div>
+          ) : null}
+          {crossConversationLive ? (
+            <div className="banner warn" role="status">
+              <span>另一个会话有一条{crossConversationLive.phase === 'failed' ? '失败的' : crossConversationLive.phase === 'unconfirmed' ? '未确认的' : '处理中的'}消息。</span>
+              <button type="button" className="text-button" onClick={() => selectConversation(crossConversationLive.conversationId)}>回到该会话</button>
+            </div>
+          ) : null}
+          {pendingChoices.length > 0 ? (
+            <div className="banner warn" role="status">
+              <span>有 {pendingChoices.length} 条用餐选择待确认：{choiceLabelText(pendingChoices[0].label)}</span>
+              {pendingChoices[0].localStatus !== 'conflict' ? (
+                <button type="button" className="text-button" disabled={foodActions.busyChoice.has(pendingChoices[0].foodId)} onClick={() => foodActions.resume(pendingChoices[0])}>确认</button>
               ) : null}
-              {historyError ? (
-                <div className="inline-error-block">
-                  <p className="form-error" role="alert">{historyError}</p>
-                  <button type="button" className="button small ghost" onClick={() => setHistoryAttempt((value) => value + 1)}>
-                    重新加载
+            </div>
+          ) : null}
+
+          <div
+            className="scroll"
+            ref={messageListRef}
+            onScroll={(event) => {
+              const element = event.currentTarget
+              stickToBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
+            }}
+          >
+            <div className="thread" aria-live="polite">
+              {!activeId && !conversationsLoading ? (
+                <div className="empty">
+                  <h2>先开一个会话</h2>
+                  <p>说出时段、预算和想吃的，MealMate 会从校园菜单里挑几道给你。</p>
+                  <button type="button" className="button primary" onClick={() => void handleCreateConversation()} disabled={creating}>
+                    {creating ? '正在创建…' : '新会话'}
                   </button>
                 </div>
               ) : null}
+              {historyLoading ? <p className="muted center" role="status">正在加载历史…</p> : null}
+              {historyError ? (
+                <div className="alert" role="alert">
+                  <p>{historyError}</p>
+                  <button type="button" className="button secondary small" onClick={() => setHistoryAttempt((value) => value + 1)}>重新加载</button>
+                </div>
+              ) : null}
               {!historyLoading && !historyError && nextCursor ? (
-                <button type="button" className="load-older" onClick={() => void handleLoadOlder()} disabled={loadingOlder}>
+                <button type="button" className="button secondary small center" onClick={() => void handleLoadOlder()} disabled={loadingOlder}>
                   {loadingOlder ? '加载中…' : '加载更早消息'}
                 </button>
               ) : null}
-              {!historyLoading && !historyError && messages.length === 0 && !liveForActive ? (
-                <div className="chat-empty inline">
-                  <p>还没有消息。可以先说说想吃什么、预算多少，以及有哪些忌口。</p>
+              {activeId && !historyLoading && !historyError && messages.length === 0 && !liveForActive ? (
+                <div className="empty">
+                  <h2>这餐想怎么吃？</h2>
+                  <p>告诉我时段、预算和想吃的，例如：</p>
+                  <button type="button" className="suggestion" onClick={applyStarter}>{STARTER}</button>
+                  <p className="muted small">会按你资料里的忌口核对；点上面的问法可以先改再发。</p>
                 </div>
               ) : null}
 
               {messages.map((message, index) => {
-                // After a refresh the pending assistant row is already in history.
-                // Keep the live assistant panel (it carries the recovery status)
-                // instead of rendering both placeholders.
                 if (liveLinkedRequestId && message.role === 'assistant' && message.status === 'pending'
                   && message.request_id === liveLinkedRequestId) return null
-                const isUser = message.role === 'user'
-                const shownText = !isUser && message.result?.text ? message.result.text : message.text
+                if (message.role === 'user') {
+                  return (
+                    <article key={message.message_id} className="turn user">
+                      <p className="bubble">{message.text}</p>
+                      <time className="stamp" dateTime={message.created_at}>{formatClock(message.created_at)}</time>
+                    </article>
+                  )
+                }
                 return (
-                  <article key={message.message_id} className={isUser ? 'message-row user' : 'message-row assistant'}>
-                    <div className="message-meta">
-                      <span>{isUser ? '我' : 'MealMate'}</span>
-                      <time dateTime={message.created_at}>{formatTime(message.created_at)}</time>
-                    </div>
-                    <div className={isUser ? 'message-bubble user-bubble' : 'message-bubble assistant-bubble'}>
-                      {isUser ? <p>{shownText}</p> : (
-                        <>
-                          <ProcessPanel
-                            steps={message.request_id ? processByRequest[message.request_id] ?? [] : []}
-                            emptyText="历史记录未保留本轮处理过程。"
-                          />
-                          {shownText ? <p className="message-text">{shownText}</p> : null}
-                        </>
-                      )}
-                      {message.result ? <ResultDetails result={message.result} /> : null}
-                      {message.error ? <ErrorDetails error={message.error} /> : null}
-                      {message.status === 'pending' ? <p className="pending-note">正在处理…</p> : null}
-                      {!isUser && message.status === 'failed' && message.error?.retryable && !blocking ? (
-                        <button type="button" className="button small ghost" onClick={() => retryHistoryMessage(index)}>
-                          再次尝试
-                        </button>
-                      ) : null}
-                    </div>
+                  <article key={message.message_id} className="turn assistant">
+                    <ProcessPanel steps={message.request_id ? processByRequest[message.request_id] ?? [] : []} live={false} />
+                    {message.result ? (
+                      <ResultView result={message.result} messageId={message.message_id} />
+                    ) : message.text ? <p className="reply-text">{message.text}</p> : null}
+                    {message.error ? <ErrorView error={message.error} /> : null}
+                    {message.status === 'pending' ? <p className="muted small" role="status">正在处理…</p> : null}
+                    {message.status === 'failed' && message.error?.retryable && !blocking ? (
+                      <button type="button" className="button secondary small" onClick={() => retryHistoryMessage(index)}>再试一次</button>
+                    ) : null}
+                    <time className="stamp" dateTime={message.created_at}>{formatClock(message.created_at)}</time>
                   </article>
                 )
               })}
@@ -1004,111 +1024,113 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized }
               {liveForActive ? (
                 <>
                   {!hasLiveTurn(messages, liveForActive.clientMessageId) ? (
-                    <article className="message-row user">
-                      <div className="message-meta"><span>我</span><time>{formatTime(new Date().toISOString())}</time></div>
-                      <div className="message-bubble user-bubble"><p>{liveForActive.text}</p></div>
+                    <article className="turn user">
+                      <p className="bubble">{liveForActive.text}</p>
                     </article>
                   ) : null}
-                  <article className="message-row assistant">
-                    <div className="message-meta">
-                      <span>MealMate</span>
-                      <span className={`live-status phase-${liveForActive.phase}`}>{liveStatusText(liveForActive)}</span>
-                    </div>
-                    <div className="message-bubble assistant-bubble">
-                      <ProcessPanel steps={liveForActive.processSteps} emptyText="等待服务端返回处理步骤…" />
-                      {liveForActive.draftText ? (
-                        <p className="stream-text">{liveForActive.draftText}</p>
-                      ) : null}
-                      {(liveForActive.phase === 'submitting' || liveForActive.phase === 'streaming' || liveForActive.phase === 'recovering')
-                        && !liveForActive.draftText && !liveForActive.result && !liveForActive.error ? (
-                          <div className="working" role="status">
-                            <div className="spinner" aria-hidden="true" />
-                            <span>
-                              {liveForActive.notice
-                                ?? liveForActive.processSteps[liveForActive.processSteps.length - 1]
-                                ?? '正在等待服务端回复…'}
-                            </span>
-                          </div>
+                  <article className={`turn assistant phase-${liveForActive.phase}`} aria-busy={isBlockingPhase(liveForActive.phase) && liveForActive.phase !== 'unconfirmed'}>
+                    {liveForActive.phase !== 'completed' ? (
+                      <p className={`live-status phase-${liveForActive.phase}`} role="status">
+                        {(liveForActive.phase === 'submitting' || liveForActive.phase === 'streaming' || liveForActive.phase === 'recovering') ? <span className="dot" aria-hidden="true" /> : null}
+                        {liveStatusText(liveForActive)}
+                      </p>
+                    ) : null}
+                    <ProcessPanel steps={liveForActive.processSteps} live={liveForActive.phase === 'streaming' && !liveForActive.result} />
+                    {liveForActive.result ? (
+                      <ResultView result={liveForActive.result} messageId={liveForActive.accepted?.assistant_message_id ?? null} />
+                    ) : liveForActive.draftText ? <p className="reply-text streaming">{liveForActive.draftText}</p> : null}
+                    {liveForActive.error ? <ErrorView error={liveForActive.error} /> : null}
+                    {liveForActive.notice ? (
+                      <p className="muted small">{liveForActive.notice}</p>
+                    ) : null}
+                    {liveForActive.phase === 'unconfirmed' ? (
+                      <div className="row">
+                        {liveForActive.reason === 'not_found' ? (
+                          <button type="button" className="button primary small" onClick={retryOriginal}>用原编号重试</button>
                         ) : null}
-                      {liveForActive.result ? <ResultDetails result={liveForActive.result} /> : null}
-                      {liveForActive.error ? <ErrorDetails error={liveForActive.error} /> : null}
-                      {liveForActive.notice && (liveForActive.phase === 'unconfirmed' || liveForActive.phase === 'completed') ? (
-                        <p className="recovery-note">{liveForActive.notice}</p>
-                      ) : null}
-                      {liveForActive.phase === 'unconfirmed' ? (
-                        <div className="button-row compact">
-                          {liveForActive.reason === 'not_found' ? (
-                            <button type="button" className="button small primary" onClick={retryOriginal}>
-                              用原编号重试
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="button small ghost"
-                            onClick={() => {
-                              const record = pendingRef.current
-                              if (record) void beginRecovery(record)
-                            }}
-                          >
-                            重新查询
-                          </button>
-                        </div>
-                      ) : null}
-                      {liveForActive.phase === 'failed' ? (
-                        <div className="button-row compact">
-                          {liveForActive.error?.retryable ? (
-                            <button type="button" className="button small primary" onClick={retryNew}>
-                              再次尝试
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="button small ghost"
-                            onClick={() => void refreshAfterTerminal(liveForActive.conversationId, liveForActive.clientMessageId)}
-                          >
-                            刷新历史
-                          </button>
-                        </div>
-                      ) : null}
-                      {liveForActive.phase === 'completed' && liveForActive.notice ? (
                         <button
                           type="button"
-                          className="button small ghost"
-                          onClick={() => void refreshAfterTerminal(liveForActive.conversationId, liveForActive.clientMessageId)}
+                          className="button secondary small"
+                          onClick={() => {
+                            const record = pendingRef.current
+                            if (record) void beginRecovery(record)
+                          }}
                         >
-                          刷新历史
+                          重新查询
                         </button>
-                      ) : null}
-                    </div>
+                      </div>
+                    ) : null}
+                    {liveForActive.phase === 'failed' ? (
+                      <div className="row">
+                        {liveForActive.error?.retryable ? (
+                          <button type="button" className="button primary small" onClick={retryNew}>再试一次</button>
+                        ) : null}
+                        <button type="button" className="button secondary small" onClick={() => void refreshAfterTerminal(liveForActive.conversationId, liveForActive.clientMessageId)}>刷新历史</button>
+                      </div>
+                    ) : null}
+                    {liveForActive.phase === 'completed' && liveForActive.notice ? (
+                      <button type="button" className="button secondary small" onClick={() => void refreshAfterTerminal(liveForActive.conversationId, liveForActive.clientMessageId)}>刷新历史</button>
+                    ) : null}
                   </article>
                 </>
               ) : null}
             </div>
+          </div>
 
+          {activeId ? (
             <form className="composer" onSubmit={handleSubmit} aria-label="发送消息">
-              <label className="sr-only" htmlFor="composer-input">消息内容</label>
-              <textarea
-                id="composer-input"
-                name="message"
-                rows={2}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="说说你想吃什么，例如：预算 20 元，不吃辣，想吃面。"
-                aria-describedby="composer-help"
-              />
-              <div className="composer-footer">
-                <span id="composer-help" className={overLimit ? 'field-help error' : 'field-help'}>
-                  {inputCount}/{MAX_TEXT} · Enter 发送，Shift+Enter 换行
-                </span>
-                <button type="submit" className="button primary" disabled={!canSend}>
-                  发送
+              {latestRec ? (
+                <div className="quick" role="group" aria-label="接着最近一批推荐">
+                  {latestRecCards >= 2 ? (
+                    <button type="button" className="chip-button" disabled={blocking || storage === null} onClick={() => sendQuick('第二个在哪？')}>第二个在哪？</button>
+                  ) : null}
+                  <button type="button" className="chip-button" disabled={blocking || storage === null} onClick={() => sendQuick('换一批')}>换一批</button>
+                </div>
+              ) : null}
+              <div className="composer-box">
+                <label className="sr-only" htmlFor="composer-input">消息内容</label>
+                <textarea
+                  id="composer-input"
+                  ref={composerRef}
+                  name="message"
+                  rows={1}
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="说说时段、预算和想吃的"
+                  aria-describedby="composer-help"
+                  enterKeyHint="send"
+                />
+                <button type="submit" className="send-button" disabled={!canSend} aria-label="发送">
+                  <Icon name="send" />
                 </button>
               </div>
+              <p id="composer-help" className={overLimit ? 'composer-help error' : 'composer-help'}>
+                {overLimit ? `已超过 ${MAX_TEXT} 字（${inputCount}）` : 'Enter 发送 · Shift+Enter 换行'}
+              </p>
             </form>
-          </>
-        )}
-      </section>
-    </div>
+          ) : null}
+        </section>
+
+        <Sheet open={drawerOpen} onClose={() => setDrawerOpen(false)} labelledBy="drawer-title" side="left" className="drawer">
+          <h2 id="drawer-title" className="sr-only">会话与菜单</h2>
+          {sidebar}
+        </Sheet>
+        <Sheet open={searchOpen} onClose={() => setSearchOpen(false)} labelledBy="search-title">
+          <MenuSearch api={api} onClose={() => setSearchOpen(false)} />
+        </Sheet>
+        <Sheet open={foodActions.detail !== null} onClose={foodActions.closeDetail} labelledBy="detail-title">
+          {foodActions.detail ? (
+            <FoodDetail
+              key={`${foodActions.detail.foodId}:${foodActions.detail.snapshot?.messageId ?? ''}:${foodActions.detail.snapshot?.card.card_id ?? ''}`}
+              api={api}
+              foodId={foodActions.detail.foodId}
+              snapshot={foodActions.detail.snapshot}
+              onClose={foodActions.closeDetail}
+            />
+          ) : null}
+        </Sheet>
+      </div>
+    </FoodActionsContext.Provider>
   )
 }

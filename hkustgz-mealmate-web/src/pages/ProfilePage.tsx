@@ -18,6 +18,7 @@ interface ProfilePageProps {
   onSaved: (profile: Profile) => void
   onUnauthorized: () => void
   onOpenChat: () => void
+  onLogout: () => void
 }
 
 function codepointCount(text: string): number {
@@ -33,6 +34,7 @@ export function ProfilePage({
   onSaved,
   onUnauthorized,
   onOpenChat,
+  onLogout,
 }: ProfilePageProps): React.JSX.Element {
   const savedPreferences = profile.preferences_text ?? ''
   const savedRestrictions = profile.restrictions_text ?? ''
@@ -122,67 +124,82 @@ export function ProfilePage({
   const preferenceCount = codepointCount(preferences)
   const restrictionCount = codepointCount(restrictions)
 
+  const dirty = preferences !== savedPreferences || restrictions !== savedRestrictions
+  let saveStatus: string
+  if (saving) saveStatus = '正在保存…'
+  else if (error) saveStatus = ''
+  else if (!savedLocally) saveStatus = '首次填写，保存后开始找餐'
+  else if (dirty) saveStatus = '有未保存的修改'
+  else saveStatus = `已保存${profile.updated_at ? ` · ${new Date(profile.updated_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}`
+
   return (
-    <div className="page narrow-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">账号 {username}</p>
-          <h1>你的用餐偏好</h1>
-          <p className="muted">
-            资料会用于推荐和忌口判断。请如实填写；没有忌口也要明确写「无忌口」。
-          </p>
+    <div className="plain-page">
+      <header className="plain-bar">
+        <span className="brand-name">MealMate</span>
+        <div className="row">
+          {savedLocally ? <button type="button" className="text-button" onClick={onOpenChat}>返回对话</button> : null}
+          <button type="button" className="text-button quiet" onClick={onLogout}>退出 {username}</button>
         </div>
-        {savedLocally ? <span className="status-chip success">资料已保存</span> : <span className="status-chip">首次填写</span>}
-      </div>
+      </header>
 
-      {draftNotice ? <p className="notice-inline" role="status">{draftNotice}</p> : null}
+      <main className="profile">
+        <h1 className="page-title">口味与忌口</h1>
+        <p className="lead">推荐会按这两项核对。写你的原话就好；忌口判断不确定的菜，不会当作符合忌口。</p>
+        {draftNotice ? <p className="banner" role="status">{draftNotice}</p> : null}
 
-      <form className="card stack" onSubmit={handleSubmit} noValidate>
-        <label className="field">
-          <span>口味偏好</span>
-          <textarea
-            name="preferences"
-            rows={5}
-            value={preferences}
-            onChange={(event) => setPreferences(event.target.value)}
-            aria-invalid={fieldErrors.preferences ? true : undefined}
-            aria-describedby="preferences-help preferences-error"
-            placeholder="例如：喜欢面食和清淡口味，不太能吃辣，预算 15–25 元。"
-          />
-          <span className="field-help" id="preferences-help">
-            1–2000 个字符。{preferenceCount > 1800 ? `已输入 ${preferenceCount} 个字符。` : null}
-          </span>
-          {fieldErrors.preferences ? <span className="field-error" id="preferences-error">{fieldErrors.preferences}</span> : null}
-        </label>
+        <form className="profile-form" onSubmit={handleSubmit} noValidate>
+          <section className="profile-field">
+            <label htmlFor="preferences" className="field-title">喜好</label>
+            <p className="field-help" id="preferences-help">喜欢吃什么、口味轻重、常去的餐厅。没有特别偏好也写一句。</p>
+            <textarea
+              id="preferences"
+              name="preferences"
+              rows={4}
+              value={preferences}
+              onChange={(event) => setPreferences(event.target.value)}
+              aria-invalid={fieldErrors.preferences ? true : undefined}
+              aria-describedby={`preferences-help${fieldErrors.preferences ? ' preferences-error' : ''}`}
+              placeholder="例如：喜欢米饭和面，口味清淡一点。"
+            />
+            <p className="field-meta">
+              {fieldErrors.preferences ? <span className="field-error" id="preferences-error">{fieldErrors.preferences}</span> : <span />}
+              <span className={preferenceCount > 2000 ? 'count over' : 'count'}>{preferenceCount}/2000</span>
+            </p>
+          </section>
 
-        <label className="field">
-          <span>忌口与不能吃的食材</span>
-          <textarea
-            name="restrictions"
-            rows={5}
-            value={restrictions}
-            onChange={(event) => setRestrictions(event.target.value)}
-            aria-invalid={fieldErrors.restrictions ? true : undefined}
-            aria-describedby="restrictions-help restrictions-error"
-            placeholder="例如：花生过敏，不吃香菜。没有忌口请填写「无忌口」。"
-          />
-          <span className="field-help" id="restrictions-help">
-            1–2000 个字符。没有忌口请明确填写「无忌口」。{restrictionCount > 1800 ? `已输入 ${restrictionCount} 个字符。` : null}
-          </span>
-          {fieldErrors.restrictions ? <span className="field-error" id="restrictions-error">{fieldErrors.restrictions}</span> : null}
-        </label>
+          <section className="profile-field">
+            <label htmlFor="restrictions" className="field-title">忌口</label>
+            <p className="field-help" id="restrictions-help">过敏、宗教或不吃的食材。没有就写「无忌口」，不要留空。</p>
+            <textarea
+              id="restrictions"
+              name="restrictions"
+              rows={3}
+              value={restrictions}
+              onChange={(event) => setRestrictions(event.target.value)}
+              aria-invalid={fieldErrors.restrictions ? true : undefined}
+              aria-describedby={`restrictions-help${fieldErrors.restrictions ? ' restrictions-error' : ''}`}
+              placeholder="例如：花生过敏，不吃香菜。"
+            />
+            <p className="field-meta">
+              <span className="field-meta-start">
+                <button type="button" className="chip-button" onClick={() => setRestrictions('无忌口')} disabled={restrictions === '无忌口'}>
+                  填入「无忌口」
+                </button>
+                {fieldErrors.restrictions ? <span className="field-error" id="restrictions-error">{fieldErrors.restrictions}</span> : null}
+              </span>
+              <span className={restrictionCount > 2000 ? 'count over' : 'count'}>{restrictionCount}/2000</span>
+            </p>
+          </section>
 
-        {error ? <p className="form-error" role="alert">保存失败：{error} 输入已保留，可以重试。</p> : null}
-
-        <div className="button-row">
-          <button type="submit" className="button primary" disabled={saving}>
-            {saving ? '正在保存…' : '保存资料'}
-          </button>
-          {savedLocally ? (
-            <button type="button" className="button ghost" onClick={onOpenChat}>前往对话</button>
-          ) : null}
-        </div>
-      </form>
+          <div className="save-row">
+            <button type="submit" className="button primary" disabled={saving}>
+              {saving ? '正在保存…' : '保存'}
+            </button>
+            <span className="save-status" role="status">{saveStatus}</span>
+          </div>
+          {error ? <p className="alert" role="alert">保存失败：{error} 输入已保留，可以重试。</p> : null}
+        </form>
+      </main>
     </div>
   )
 }

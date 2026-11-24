@@ -1,13 +1,22 @@
 import { ProtocolError } from './http.ts'
 import type {
   AuthResponse,
+  Card,
   ChatError,
   ChatResult,
   Conversation,
   ConversationPage,
+  FeedbackValue,
+  FoodDetail,
+  FoodFeedback,
+  FoodSearchPage,
+  FoodVariant,
+  MealChoice,
+  ChoicePage,
   Message,
   MessagePage,
   Profile,
+  Source,
   Turn,
 } from '../types/api.ts'
 
@@ -166,4 +175,146 @@ export function parseTurn(value: unknown): Turn {
     result: result ? parseChatResult(result) : null,
     error: error ? parseChatError(error) : null,
   }
+}
+
+function optionalText(value: unknown): string | null {
+  return typeof value === 'string' ? value : null
+}
+
+function optionalPrice(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function textList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+/**
+ * Cards arrive inside result.cards as unknown JSON. A card without its stable
+ * IDs or a name cannot be shown or acted on, so it is dropped instead of being
+ * rendered with invented values. Every optional field keeps null as unknown.
+ */
+export function parseCard(value: unknown): Card | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const obj = value as JSONRecord
+  const cardId = optionalText(obj.card_id)
+  const foodId = optionalText(obj.food_id)
+  const variantId = optionalText(obj.variant_id)
+  const foodName = optionalText(obj.food_name)
+  if (!cardId || !foodId || !variantId || !foodName) return null
+  return {
+    card_id: cardId,
+    food_id: foodId,
+    variant_id: variantId,
+    restaurant_id: optionalText(obj.restaurant_id),
+    food_name: foodName,
+    variant_name: optionalText(obj.variant_name),
+    price_yuan: optionalPrice(obj.price_yuan),
+    currency: optionalText(obj.currency),
+    restaurant_name: optionalText(obj.restaurant_name),
+    location: optionalText(obj.location),
+    image_url: optionalText(obj.image_url),
+    reason: optionalText(obj.reason),
+    annotations: textList(obj.annotations),
+    source_ids: textList(obj.source_ids),
+  }
+}
+
+export function parseCards(values: unknown[]): Card[] {
+  return values.map(parseCard).filter((card): card is Card => card !== null)
+}
+
+export function parseSource(value: unknown): Source | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const obj = value as JSONRecord
+  const sourceId = optionalText(obj.source_id)
+  if (!sourceId) return null
+  return {
+    source_id: sourceId,
+    type: optionalText(obj.type),
+    name: optionalText(obj.name),
+    url: optionalText(obj.url),
+    evidence_ref: optionalText(obj.evidence_ref),
+    collected_at: optionalText(obj.collected_at),
+    scope: optionalText(obj.scope),
+  }
+}
+
+export function parseSources(values: unknown): Source[] {
+  if (!Array.isArray(values)) return []
+  return values.map(parseSource).filter((source): source is Source => source !== null)
+}
+
+function parseVariant(value: unknown): FoodVariant {
+  const obj = record(value, '菜品规格')
+  return {
+    variant_id: stringField(obj, 'variant_id', '菜品规格'),
+    name: optionalText(obj.name),
+    price_yuan: optionalPrice(obj.price_yuan),
+    active: obj.active !== false,
+  }
+}
+
+export function parseFoodDetail(value: unknown): FoodDetail {
+  const obj = record(value, '菜品详情')
+  return {
+    food_id: stringField(obj, 'food_id', '菜品详情'),
+    food_name: stringField(obj, 'food_name', '菜品详情'),
+    restaurant_id: stringField(obj, 'restaurant_id', '菜品详情'),
+    restaurant_name: optionalText(obj.restaurant_name),
+    location: optionalText(obj.location),
+    category: optionalText(obj.category),
+    image_url: optionalText(obj.image_url),
+    currency: optionalText(obj.currency),
+    active: booleanField(obj, 'active', '菜品详情'),
+    restaurant_active: booleanField(obj, 'restaurant_active', '菜品详情'),
+    review_hold: booleanField(obj, 'review_hold', '菜品详情'),
+    variants: arrayField(obj, 'variants', '菜品详情').map(parseVariant),
+    tags: textList(obj.tags),
+    sources: parseSources(obj.sources),
+  }
+}
+
+export function parseFoodSearchPage(value: unknown): FoodSearchPage {
+  const obj = record(value, '菜单搜索结果')
+  return { items: arrayField(obj, 'items', '菜单搜索结果').map(parseFoodDetail) }
+}
+
+function parseFeedbackValue(value: unknown): FeedbackValue {
+  if (value === null || value === 'liked' || value === 'disliked') return value
+  fail('反馈的 value ')
+}
+
+export function parseFoodFeedback(value: unknown): FoodFeedback {
+  const obj = record(value, '反馈响应')
+  return {
+    food_id: stringField(obj, 'food_id', '反馈响应'),
+    value: parseFeedbackValue(obj.value),
+    updated_at: nullableStringField(obj, 'updated_at', '反馈响应'),
+  }
+}
+
+export function parseMealChoice(value: unknown): MealChoice {
+  const obj = record(value, '用餐选择')
+  return {
+    choice_id: stringField(obj, 'choice_id', '用餐选择'),
+    client_choice_id: stringField(obj, 'client_choice_id', '用餐选择'),
+    food_id: stringField(obj, 'food_id', '用餐选择'),
+    variant_id: stringField(obj, 'variant_id', '用餐选择'),
+    created_at: stringField(obj, 'created_at', '用餐选择'),
+  }
+}
+
+export function parseChoicePage(value: unknown): ChoicePage {
+  const obj = record(value, '用餐选择列表')
+  const items = arrayField(obj, 'items', '用餐选择列表').map((raw) => {
+    const row = record(raw, '选择')
+    return {
+      ...parseMealChoice(row),
+      food_name: stringField(row, 'food_name', '选择'),
+      restaurant_name: stringField(row, 'restaurant_name', '选择'),
+      variant_name: nullableStringField(row, 'variant_name', '选择'),
+    }
+  })
+  return { items, next_cursor: nullableStringField(obj, 'next_cursor', '用餐选择列表') }
 }

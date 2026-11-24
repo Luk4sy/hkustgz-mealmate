@@ -3,6 +3,11 @@ import {
   parseAuthResponse,
   parseConversation,
   parseConversationPage,
+  parseFoodDetail,
+  parseFoodFeedback,
+  parseFoodSearchPage,
+  parseMealChoice,
+  parseChoicePage,
   parseMessagePage,
   parseProfile,
   parseTurn,
@@ -11,6 +16,12 @@ import type {
   AuthResponse,
   Conversation,
   ConversationPage,
+  FeedbackValue,
+  FoodDetail,
+  FoodFeedback,
+  FoodSearchPage,
+  MealChoice,
+  ChoicePage,
   MessagePage,
   Profile,
   Turn,
@@ -44,6 +55,34 @@ export interface Api {
     signal?: AbortSignal,
   ): Promise<Response>
   checkHealth(signal?: AbortSignal): Promise<Response>
+  searchFoods(query: FoodSearchQuery, signal?: AbortSignal): Promise<FoodSearchPage>
+  getFood(foodId: string, signal?: AbortSignal): Promise<FoodDetail>
+  getFeedback(token: string, foodId: string, signal?: AbortSignal): Promise<FoodFeedback>
+  putFeedback(token: string, foodId: string, value: FeedbackValue, signal?: AbortSignal): Promise<FoodFeedback>
+  createMealChoice(
+    token: string,
+    body: { client_choice_id: string; food_id: string; variant_id: string },
+    signal?: AbortSignal,
+  ): Promise<MealChoice>
+  listMealChoices(token: string, options?: ListOptions, signal?: AbortSignal): Promise<ChoicePage>
+  getMealChoice(token: string, choiceId: string, signal?: AbortSignal): Promise<MealChoice>
+  deleteMealChoice(token: string, choiceId: string, signal?: AbortSignal): Promise<void>
+}
+
+export interface FoodSearchQuery {
+  /** Decimal yuan exactly as the user typed it, e.g. "12" or "12.5". */
+  budgetYuan: string
+  q?: string
+  /** RFC3339 with offset; omitted means server time. */
+  at?: string
+}
+
+export function foodSearchPath(query: FoodSearchQuery): string {
+  const params = new URLSearchParams()
+  params.set('budget_yuan', query.budgetYuan)
+  if (query.q !== undefined && query.q !== '') params.set('q', query.q)
+  if (query.at) params.set('at', query.at)
+  return `/api/v1/foods?${params.toString()}`
 }
 
 export function createApi(http: HttpClient): Api {
@@ -122,6 +161,48 @@ export function createApi(http: HttpClient): Api {
 
     checkHealth(signal) {
       return http.request('/healthz', { signal })
+    },
+
+    searchFoods(query, signal) {
+      return http.json(foodSearchPath(query), { signal }, parseFoodSearchPage)
+    },
+
+    getFood(foodId, signal) {
+      return http.json(`/api/v1/foods/${encodeURIComponent(foodId)}`, { signal }, parseFoodDetail)
+    },
+
+    getFeedback(token, foodId, signal) {
+      const params = new URLSearchParams({ food_id: foodId })
+      return http.json(`/api/v1/me/food-feedback?${params.toString()}`, { token, signal }, parseFoodFeedback)
+    },
+
+    putFeedback(token, foodId, value, signal) {
+      return http.json(`/api/v1/me/food-feedback/${encodeURIComponent(foodId)}`, {
+        method: 'PUT',
+        token,
+        body: { value },
+        signal,
+      }, parseFoodFeedback)
+    },
+
+    createMealChoice(token, body, signal) {
+      return http.json('/api/v1/me/meal-choices', { method: 'POST', token, body, signal }, parseMealChoice)
+    },
+
+    listMealChoices(token, options = {}, signal) {
+      return http.json(`/api/v1/me/meal-choices${queryString(options)}`, { token, signal }, parseChoicePage)
+    },
+
+    getMealChoice(token, choiceId, signal) {
+      return http.json(`/api/v1/me/meal-choices/${encodeURIComponent(choiceId)}`, { token, signal }, parseMealChoice)
+    },
+
+    async deleteMealChoice(token, choiceId, signal) {
+      await http.request(`/api/v1/me/meal-choices/${encodeURIComponent(choiceId)}`, {
+        method: 'DELETE',
+        token,
+        signal,
+      })
     },
   }
 }

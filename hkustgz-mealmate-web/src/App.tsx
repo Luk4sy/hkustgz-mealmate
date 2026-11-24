@@ -93,119 +93,60 @@ export function App(): React.JSX.Element {
 
   function handleProfileSaved(saved: Profile): void {
     setProfile(saved)
-    setNotice('资料已保存。')
+    setNotice(null)
     setPage('chat')
   }
 
-  const content = (() => {
-    if (auth && profileLoading) {
-      return (
-        <div className="splash" role="status">
-          <div className="spinner" aria-hidden="true" />
-          <p>正在读取账号资料…</p>
-        </div>
-      )
-    }
-    if (auth && profileError) {
-      return (
-        <div className="splash">
-          <h1>无法读取资料</h1>
-          <p className="form-error" role="alert">{profileError}</p>
-          <div className="button-row">
-            <button type="button" className="button primary" onClick={() => setProfileAttempt((value) => value + 1)}>
-              重试
-            </button>
-            <button type="button" className="button ghost" onClick={handleLogout}>退出登录</button>
-          </div>
-        </div>
-      )
-    }
-    if (!auth) {
-      return <LoginPage api={api} http={http} onAuthenticated={handleAuthenticated} notice={notice} />
-    }
-    if (!profile) {
-      return (
-        <div className="splash" role="status">
-          <div className="spinner" aria-hidden="true" />
-          <p>正在读取账号资料…</p>
-        </div>
-      )
-    }
-    if (page === 'profile' || !profile.profile_complete) {
-      return (
-        <ProfilePage
-          key={`${auth.username}:${profile.updated_at ?? 'new'}`}
-          profile={profile}
-          api={api}
-          token={auth.token}
-          username={auth.username}
-          storage={storage}
-          onSaved={handleProfileSaved}
-          onUnauthorized={() => expireSession()}
-          onOpenChat={() => setPage('chat')}
-        />
-      )
-    }
+  if (auth && (profileLoading || (!profile && !profileError))) {
     return (
-      <ChatPage
+      <main className="splash" role="status">
+        <p className="brand-name">MealMate</p>
+        <p className="muted">正在读取账号资料…</p>
+      </main>
+    )
+  }
+  if (auth && profileError) {
+    return (
+      <main className="splash">
+        <h1 className="brand-name">无法读取资料</h1>
+        <p className="alert" role="alert">{profileError}</p>
+        <div className="row">
+          <button type="button" className="button primary" onClick={() => setProfileAttempt((value) => value + 1)}>重试</button>
+          <button type="button" className="button secondary" onClick={handleLogout}>退出登录</button>
+        </div>
+      </main>
+    )
+  }
+  if (!auth || !profile) {
+    return <LoginPage api={api} http={http} onAuthenticated={handleAuthenticated} notice={notice} />
+  }
+  if (page === 'profile' || !profile.profile_complete) {
+    return (
+      <ProfilePage
+        key={`${auth.username}:${profile.updated_at ?? 'new'}`}
+        profile={profile}
         api={api}
-        http={http}
         token={auth.token}
         username={auth.username}
         storage={storage}
+        onSaved={handleProfileSaved}
         onUnauthorized={() => expireSession()}
+        onOpenChat={() => setPage('chat')}
+        onLogout={handleLogout}
       />
     )
-  })()
-
+  }
   return (
-    <div className="app-shell">
-      {auth && profile ? (
-        <header className="app-header">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true">🥢</span>
-            <div>
-              <strong>MealMate</strong>
-              <span>港科广校园用餐推荐</span>
-            </div>
-          </div>
-          <nav className="app-nav" aria-label="主导航">
-            <button
-              type="button"
-              className={page === 'profile' || !profile.profile_complete ? 'nav-button active' : 'nav-button'}
-              onClick={() => setPage('profile')}
-            >
-              我的资料
-            </button>
-            <button
-              type="button"
-              className={page === 'chat' && profile.profile_complete ? 'nav-button active' : 'nav-button'}
-              onClick={() => setPage('chat')}
-              disabled={!profile.profile_complete}
-              title={profile.profile_complete ? undefined : '请先保存资料'}
-            >
-              对话
-            </button>
-            <span className="account-name" title={auth.username}>{auth.username}</span>
-            <button type="button" className="nav-button quiet" onClick={handleLogout}>退出</button>
-          </nav>
-        </header>
-      ) : null}
-
-      {storage === null ? (
-        <div className="storage-banner" role="status">
-          浏览器本地存储不可用：资料草稿和未确认消息无法持久化，聊天发送已禁用。
-        </div>
-      ) : null}
-
-      {notice && auth && profile ? (
-        <div className="notice-banner" role="status">
-          <span>{notice}</span>
-          <button type="button" className="link-button" onClick={() => setNotice(null)}>关闭</button>
-        </div>
-      ) : null}
-
-      <main className="app-main">{content}</main>
-    </div>
+    <ChatPage
+      key={auth.username}
+      api={api}
+      http={http}
+      token={auth.token}
+      username={auth.username}
+      storage={storage}
+      onUnauthorized={() => expireSession()}
+      onOpenProfile={() => setPage('profile')}
+      onLogout={handleLogout}
+    />
   )
 }

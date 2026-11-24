@@ -17,8 +17,8 @@ export function getBrowserStorage(): StorageLike | null {
   if (typeof window === 'undefined') return null
   try {
     const storage = window.localStorage
-    storage.setItem(PROBE_KEY, '1')
-    storage.removeItem(PROBE_KEY)
+    // A full store can still restore sessions. Each write handles its own failure.
+    storage.getItem(PROBE_KEY)
     return storage
   } catch {
     return null

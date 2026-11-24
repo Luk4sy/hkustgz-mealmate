@@ -68,3 +68,49 @@ test('parseTurn rejects a completed turn with a malformed result', () => {
     error: null,
   }), ProtocolError)
 })
+
+test('parseCards keeps server order and null unknowns, and drops cards without IDs', async () => {
+  const { parseCards } = await import('./contracts.ts')
+  const cards = parseCards([
+    { card_id: 'B:base', food_id: 'B', variant_id: 'B:base', food_name: '乙', price_yuan: null, location: null, image_url: null, source_ids: ['s1'] },
+    { card_id: 'x', food_name: '缺编号' },
+    { card_id: 'A:base', food_id: 'A', variant_id: 'A:base', food_name: '甲', price_yuan: 0, annotations: ['推断：微辣'] },
+  ])
+  assert.deepEqual(cards.map((card) => card.food_id), ['B', 'A'])
+  assert.equal(cards[0].price_yuan, null)
+  assert.equal(cards[0].location, null)
+  assert.deepEqual(cards[0].source_ids, ['s1'])
+  assert.equal(cards[1].price_yuan, 0)
+  assert.deepEqual(cards[1].annotations, ['推断：微辣'])
+})
+
+test('parseFoodDetail reads inactive dishes and variant names', async () => {
+  const { parseFoodDetail } = await import('./contracts.ts')
+  const detail = parseFoodDetail({
+    food_id: 'F', food_name: '菜', restaurant_id: 'R', restaurant_name: '店', location: null,
+    category: null, image_url: '商品图在小程序中可见，未导出', currency: 'CNY',
+    active: false, restaurant_active: true, review_hold: false,
+    variants: [{ variant_id: 'F:base', name: null, price_yuan: 13, active: true }],
+    tags: ['米饭'], sources: [{ source_id: 's', type: 'workbook', name: '工作簿', evidence_ref: 'r', collected_at: null, scope: 'food' }],
+  })
+  assert.equal(detail.active, false)
+  assert.equal(detail.variants[0].price_yuan, 13)
+  assert.equal(detail.sources[0].url, null)
+  assert.throws(() => parseFoodDetail({ food_id: 'F' }))
+})
+
+test('parseFoodFeedback rejects unknown values', async () => {
+  const { parseFoodFeedback } = await import('./contracts.ts')
+  assert.equal(parseFoodFeedback({ food_id: 'F', value: null, updated_at: null }).value, null)
+  assert.throws(() => parseFoodFeedback({ food_id: 'F', value: 'love', updated_at: null }))
+})
+
+test('foodSearchPath encodes keyword, budget and timezone offset', async () => {
+  const { foodSearchPath } = await import('./api.ts')
+  const path = foodSearchPath({ budgetYuan: '12', q: ' 饭', at: '2026-11-23T18:00:00+08:00' })
+  const params = new URL(path, 'http://x').searchParams
+  assert.equal(params.get('budget_yuan'), '12')
+  assert.equal(params.get('q'), ' 饭')
+  assert.equal(params.get('at'), '2026-11-23T18:00:00+08:00')
+  assert.equal(new URL(foodSearchPath({ budgetYuan: '5' }), 'http://x').searchParams.has('q'), false)
+})
