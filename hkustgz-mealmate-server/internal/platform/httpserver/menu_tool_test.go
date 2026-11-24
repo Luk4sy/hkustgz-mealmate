@@ -18,6 +18,12 @@ import (
 func TestMenuToolChat(t *testing.T) {
 	const spoken = "中午想来碗面，手头就十五块"
 	const exact = `{"meal":"lunch","keyword":"面","max_budget_yuan":"15"}`
+	savedArgs := map[string]string{
+		"spoken":         "{}",
+		"spoken wrapper": `{"{}":{}}`,
+		"spoken zero":    `{"max_budget_yuan":"0"}`,
+		"spoken widen":   `{"max_budget_yuan":"50","meal":"dinner"}`,
+	}
 	const allergy = "中午吃面就行，别超过十五块钱，我对花生过敏"
 	for _, tt := range []struct {
 		name, text, kind string
@@ -25,6 +31,9 @@ func TestMenuToolChat(t *testing.T) {
 	}{
 		{"rule", "午饭15元以内吃面", "recommendation", []string{"{}"}},
 		{"spoken", spoken, "recommendation", []string{exact}},
+		{"spoken wrapper", spoken, "recommendation", []string{exact}},
+		{"spoken zero", spoken, "recommendation", []string{exact}},
+		{"spoken widen", spoken, "recommendation", []string{exact}},
 		{"repeat", spoken, "recommendation", []string{exact, exact}},
 		{"widen on repeat", spoken, "clarification", []string{exact, strings.Replace(exact, "15", "16", 1)}},
 		{"malformed after valid search", spoken, "failed", []string{exact, `{"max_budget_yuan":15}`}},
@@ -55,6 +64,7 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 			if err != nil {
 				t.Fatal(err)
 			}
+			nextArgs, testBatch := savedArgs[tt.name]
 			var calls atomic.Int32
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
@@ -86,7 +96,7 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 					}
 				}
 				// The spoken case continues in the same conversation after a price change.
-				nextBatch := tt.name == "spoken" && n > 2
+				nextBatch := testBatch && n > 2
 				if n > 1 && !(nextBatch && n == 3) {
 					msg := req.Messages[len(req.Messages)-1]
 					var opts []struct {
@@ -103,7 +113,7 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if n <= len(tt.args) || nextBatch && n == 3 {
-					args := "{}"
+					args := nextArgs
 					if !nextBatch {
 						args = tt.args[n-1]
 					}
@@ -199,7 +209,7 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 			} else if len(out.Cards) != 0 {
 				t.Fatal(out, doneCalls)
 			}
-			if tt.name == "spoken" || tt.name == "complete allergy" {
+			if testBatch || tt.name == "complete allergy" {
 				if _, err := db.Exec(`UPDATE food SET variants_json=json_set(variants_json,'$[0].price_yuan',12) WHERE id='g'`); err != nil {
 					t.Fatal(err)
 				}
@@ -209,7 +219,7 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 				if json.Unmarshal(w.Body.Bytes(), &more) != nil || more.Status != "completed" || json.Unmarshal(more.Result, &out) != nil {
 					t.Fatal(w.Body)
 				}
-				if tt.name == "spoken" && (out.Kind != "recommendation" || len(out.Cards) != 1 || out.Cards[0].ID != "over" || calls.Load() != 4) {
+				if testBatch && (out.Kind != "recommendation" || len(out.Cards) != 1 || out.Cards[0].ID != "over" || calls.Load() != 4) {
 					t.Fatal(w.Body)
 				}
 				if tt.name == "complete allergy" && (out.Kind != "no_results" || !strings.Contains(out.Text, "我对花生过敏") || len(out.Cards) != 0 || calls.Load() != doneCalls) {

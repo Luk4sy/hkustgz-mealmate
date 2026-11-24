@@ -76,7 +76,7 @@ func TestMenuDecisions(t *testing.T) {
 		}
 		return a, err
 	}
-	pick := func(_ context.Context, _ string, search menuTool) ([]string, error) {
+	pick := func(_ context.Context, _ selectionPrompt, search menuTool) ([]string, error) {
 		opts, err := search(menuArgs{})
 		if err != nil {
 			return nil, err
@@ -95,14 +95,14 @@ func TestMenuDecisions(t *testing.T) {
 			t.Fatal(a)
 		}
 	}
-	_, err := call("a", "午饭15元以内吃什么", func(_ context.Context, _ string, search menuTool) ([]string, error) {
+	_, err := call("a", "午饭15元以内吃什么", func(_ context.Context, _ selectionPrompt, search menuTool) ([]string, error) {
 		_, _ = search(menuArgs{})
 		return []string{"expensive"}, nil
 	})
 	if err == nil {
 		t.Fatal("accepted unoffered ID")
 	}
-	a, err := call("a", "午饭吃什么", func(_ context.Context, _ string, search menuTool) ([]string, error) {
+	a, err := call("a", "午饭吃什么", func(_ context.Context, _ selectionPrompt, search menuTool) ([]string, error) {
 		opts, err := search(menuArgs{})
 		if err != nil {
 			return nil, err
@@ -167,7 +167,7 @@ func TestFrameworkToolLoop(t *testing.T) {
 		}
 	}})
 	var a answer
-	if err != nil || json.Unmarshal(raw, &a) != nil || len(a.Cards) != 1 || a.Cards[0].VariantID != "cheap" || a.Text != chunks.String() || calls.Load() != 2 {
+	if err != nil || json.Unmarshal(raw, &a) != nil || len(a.Cards) != 1 || a.Cards[0].VariantID != "cheap" || a.Text != chunks.String() || strings.Contains(a.Text, a.Cards[0].Name) || calls.Load() != 2 {
 		t.Fatalf("answer=%s err=%v calls=%d", raw, err, calls.Load())
 	}
 }
@@ -192,7 +192,7 @@ func TestRecommendationFillsCurrentTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			attempts := 0
-			pick := func(_ context.Context, _ string, search menuTool) ([]string, error) {
+			pick := func(_ context.Context, _ selectionPrompt, search menuTool) ([]string, error) {
 				opts, err := search(menuArgs{})
 				if err != nil {
 					return nil, err

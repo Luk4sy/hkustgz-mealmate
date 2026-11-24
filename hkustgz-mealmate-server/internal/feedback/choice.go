@@ -103,3 +103,56 @@ func DeleteChoice(ctx context.Context, db *sql.DB, owner, id string) error {
 	return db.QueryRowContext(ctx, `UPDATE meal_choice SET deleted_at=COALESCE(deleted_at,?)
  WHERE user_id=? AND id=? RETURNING id`, time.Now().UTC().Format(time.RFC3339Nano), owner, id).Scan(&storedID)
 }
+
+type ChoiceItem struct {
+	Choice
+	FoodName       string  `json:"food_name"`
+	RestaurantName string  `json:"restaurant_name"`
+	VariantName    *string `json:"variant_name"`
+}
+
+type ChoicePage struct {
+	Items      []ChoiceItem `json:"items"`
+	NextCursor *string      `json:"next_cursor"`
+}
+
+func ListChoices(ctx context.Context, db *sql.DB, owner, cursor string, limit int) (ChoicePage, error) {
+	// Existing UTC timestamps use RFC3339Nano's variable fraction. Remove Z so
+	// a whole second sorts before its fractions. Tombstones remain usable cursors.
+	query := `SELECT c.id,c.client_choice_id,c.food_id,c.variant_id,c.created_at,f.name,r.name,
+ (SELECT nullif(v.value->>'name','份') FROM json_each(f.variants_json) v WHERE v.value->>'variant_id'=c.variant_id LIMIT 1)
+ FROM meal_choice c JOIN food f ON f.id=c.food_id JOIN restaurant r ON r.id=f.restaurant_id
+ WHERE c.user_id=? AND c.deleted_at IS NULL`
+	args := []any{owner}
+	if cursor != "" {
+		var stamp string
+		err := db.QueryRowContext(ctx, `SELECT rtrim(created_at,'Z') FROM meal_choice WHERE user_id=? AND id=?`, owner, cursor).Scan(&stamp)
+		if err != nil {
+			return ChoicePage{}, err
+		}
+		query += " AND (rtrim(c.created_at,'Z'),c.id)<(?,?)"
+		args = append(args, stamp, cursor)
+	}
+	query += " ORDER BY rtrim(c.created_at,'Z') DESC,c.id DESC LIMIT ?"
+	rows, err := db.QueryContext(ctx, query, append(args, limit+1)...)
+	if err != nil {
+		return ChoicePage{}, err
+	}
+	defer rows.Close()
+	page := ChoicePage{Items: []ChoiceItem{}}
+	for rows.Next() {
+		var item ChoiceItem
+		if err := rows.Scan(&item.ID, &item.ClientID, &item.FoodID, &item.VariantID, &item.CreatedAt, &item.FoodName, &item.RestaurantName, &item.VariantName); err != nil {
+			return ChoicePage{}, err
+		}
+		page.Items = append(page.Items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return ChoicePage{}, err
+	}
+	if len(page.Items) > limit {
+		page.Items = page.Items[:limit]
+		page.NextCursor = &page.Items[limit-1].ID
+	}
+	return page, nil
+}

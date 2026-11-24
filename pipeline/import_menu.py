@@ -9,6 +9,7 @@ from contextlib import closing
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from openpyxl import load_workbook
 
@@ -84,11 +85,34 @@ def rows(book, sheet, fields):
         yield f"{sheet} 第 {number} 行", row
 
 
+def web_url(raw):
+    if not isinstance(raw, str) or any(ch.isspace() for ch in raw):
+        return None
+    try:
+        parsed = urlsplit(raw)
+        if parsed.scheme in {"http", "https"} and parsed.hostname:
+            return raw
+    except ValueError:
+        pass
+    return None
+
+
+def collected_date(raw):
+    # A date labeled as collection is distinct from a verification date.
+    match = re.search(r"(\d{4}-\d{2}-\d{2})\s*菜单截图采集", raw or "")
+    if match:
+        try:
+            return date.fromisoformat(match[1]).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
 def sources(scope, code, raw, digest, locator, collected=None):
     ref = f"{digest}/{locator}"
     return encode([dict(source_id=f"{scope}/{code}/{digest}", type="workbook",
                         name=raw or "菜单整理工作簿", evidence_ref=ref,
-                        collected_at=collected, scope=scope)])
+                        url=web_url(raw), collected_at=collected, scope=scope)])
 
 
 def index_row(records, row, where):
@@ -129,10 +153,17 @@ def read_menu(path):
                 raise ValueError(f"{where}: 未知餐厅 {row['restaurant_id']}")
             if type(row["source_csv_row"]) is not int or row["source_csv_row"] < 1:
                 raise ValueError(f"{where}: 源CSV行号无效")
-            variant = dict(variant_id=row["code"] + ":base", name=row.pop("portion"),
+            raw_image = row["image_url"]
+            image = web_url(raw_image)
+            if raw_image and (not image or "/nopic/" in urlsplit(image).path.lower()):
+                row["collector_notes"] = "\n".join(filter(None, (row["collector_notes"], f"图片原值：{raw_image}")))
+                image = None
+            row["image_url"] = image
+            portion = row.pop("portion")
+            variant = dict(variant_id=row["code"] + ":base", name=None if portion == "份" else portion,
                            price_yuan=price_yuan(row.pop("price"), where), active=True)
             row.update(variants_json=encode([variant]), workbook_sha256=digest, review_hold=0,
-                       sources_json=sources("food", row["code"], row["source_raw"], digest, where))
+                       sources_json=sources("food", row["code"], row["source_raw"], digest, where, collected_date(row["source_raw"])))
         for where, issue in rows(book, "待核对", {"code": "菜品编号", "type": "问题类型"}):
             if issue["code"] not in foods:
                 raise ValueError(f"{where}: 未知菜品 {issue['code']}")

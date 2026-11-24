@@ -2,7 +2,7 @@
 
 本目录采用参考项目的模块说明、需求验收、数据模型、任务拆解、测试设计结构，内容适配 Go + tRPC-Agent-Go + SQLite。
 
-状态：设计草案，2026-10-30。cmd/server 与 internal/platform/httpserver 已初始化；其余业务路径仍为规划。
+2026-11-23。基线 de38bc9 已实现菜单推荐、会话恢复与部分追问。新一轮需求以[共享 spec §1.1](../../docs/specs/开发-spec.md)为准，阶段 A–C 的开发入口见[任务拆解](design/tasks.md)。
 
 ## 阅读顺序
 

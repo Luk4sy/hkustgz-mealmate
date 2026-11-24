@@ -139,7 +139,7 @@ func optionsFor(items []menu.Detail) ([]option, map[string]candidate) {
 }
 
 func NewLocalMenu(db *sql.DB) Runner {
-	return recommendation(db, time.Now, false, func(_ context.Context, _ string, search menuTool) ([]string, error) {
+	return recommendation(db, time.Now, false, func(_ context.Context, _ selectionPrompt, search menuTool) ([]string, error) {
 		options, err := search(menuArgs{})
 		if err != nil {
 			return nil, err
@@ -232,13 +232,6 @@ func recommendation(db *sql.DB, clock func() time.Time, allowSpeech bool, select
 			a.Warnings = append(a.Warnings, fmt.Sprintf(reason, len(a.Cards)))
 		}
 		a.say(in, fmt.Sprintf("找到 %d 道符合条件的菜。", len(a.Cards)))
-		for _, card := range a.Cards {
-			price := "价格未知"
-			if card.Price != nil {
-				price = fmt.Sprintf("%.2f 元", *card.Price)
-			}
-			a.say(in, fmt.Sprintf("\n%s · %s（%s）", card.Restaurant, card.Name, price))
-		}
 		return json.Marshal(a)
 	}
 }

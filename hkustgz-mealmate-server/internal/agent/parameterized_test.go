@@ -79,7 +79,7 @@ VALUES('f2','f2','番茄面','r','[{"variant_id":"other","price_yuan":12,"active
 				t.Fatal(err)
 			}
 			attempt := 0
-			pick := func(_ context.Context, _ string, search menuTool) ([]string, error) {
+			pick := func(_ context.Context, _ selectionPrompt, search menuTool) ([]string, error) {
 				attempt++
 				budget := "15"
 				if attempt > 1 {

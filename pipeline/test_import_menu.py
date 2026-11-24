@@ -65,6 +65,30 @@ class ImportTest(unittest.TestCase):
         self.assertEqual([v["price_yuan"] for v in load()], [3.5, 19.99, None])
         self.assertTrue(all("price_cents" not in v for v in load()))
 
+    def test_display_data_and_source_scope(self):
+        self.food["G2"] = "份"
+        self.food["L2"] = "原采集备注"
+        for image in ("商品图在小程序中可见，未导出", "https://example.org/nopic/icon.png", "https://example.org/a.jpg"):
+            self.food["J2"] = image
+            self.food["K2"] = "小程序（2026-10-19 菜单截图采集，与2026-10-14记录交叉验证）"
+            self.run_import()
+            url, notes, name, raw = self.conn.execute(
+                "select image_url,collector_notes,json_extract(variants_json,'$[0].name'),sources_json from food"
+            ).fetchone()
+            self.assertIsNone(name)
+            self.assertEqual(url, image if image.endswith("a.jpg") else None)
+            self.assertIn("原采集备注", notes)
+            if url is None:
+                self.assertIn(image, notes)
+            source, = json.loads(raw)
+            self.assertIsNone(source["url"])
+            self.assertEqual(source["collected_at"], "2026-10-19")
+        self.food["K2"] = "https://example.org/menu"
+        self.run_import()
+        source, = json.loads(self.conn.execute("select sources_json from food").fetchone()[0])
+        self.assertIsNone(source["collected_at"])
+        self.assertEqual(source["url"], "https://example.org/menu")
+
     def test_decimal_yuan(self):
         for value in [0.1, 19.99, 25.0, None]:
             self.food["E2"].value = value

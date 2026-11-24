@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/feedback"
@@ -70,4 +71,27 @@ func writeChoiceError(w http.ResponseWriter, err error) {
 	default:
 		writeAPIError(w, 503, "choice_unavailable", "暂时无法访问用餐选择")
 	}
+}
+
+func (a *accounts) listChoices(w http.ResponseWriter, r *http.Request) {
+	owner := a.authenticatedUser(w, r)
+	if owner == "" {
+		return
+	}
+	params, err := url.ParseQuery(r.URL.RawQuery)
+	limit, ok := pageLimit(params)
+	if err != nil || !ok {
+		writeAPIError(w, 400, "invalid_input", "分页参数无效")
+		return
+	}
+	page, err := feedback.ListChoices(r.Context(), a.db, owner, params.Get("cursor"), limit)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeAPIError(w, 400, "invalid_cursor", "分页位置无效")
+		return
+	}
+	if err != nil {
+		writeChoiceError(w, err)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(page)
 }

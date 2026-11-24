@@ -12,7 +12,12 @@ import (
 )
 
 type menuTool func(menuArgs) ([]option, error)
-type selector func(context.Context, string, menuTool) ([]string, error)
+type selectionPrompt struct {
+	text        string
+	savedSearch bool
+}
+
+type selector func(context.Context, selectionPrompt, menuTool) ([]string, error)
 
 // A business outcome ends selection even if the model subsequently proposes IDs.
 type menuOutcome struct{ kind, text string }
@@ -115,7 +120,7 @@ func (t *mealTurn) selectCurrent(ctx context.Context, pick selector) ([]candidat
 	}
 	prompt := t.in.Text
 	if t.nextBatch {
-		prompt = "本轮沿用服务端已核实的找餐条件。请调用 search_menu({})，从返回的未展示菜品中选择。"
+		prompt = "请从这次找餐剩余的候选中选菜。"
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
@@ -123,7 +128,7 @@ func (t *mealTurn) selectCurrent(ctx context.Context, pick selector) ([]candidat
 		}
 		var offered map[string]candidate
 		var toolErr error
-		ids, err := pick(ctx, prompt+"\n长期口味偏好："+list.PreferencesText, func(args menuArgs) ([]option, error) {
+		ids, err := pick(ctx, selectionPrompt{text: prompt + "\n长期口味偏好：" + list.PreferencesText, savedSearch: t.nextBatch}, func(args menuArgs) ([]option, error) {
 			if toolErr != nil {
 				return nil, toolErr
 			}

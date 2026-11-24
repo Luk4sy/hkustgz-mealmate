@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -51,6 +52,18 @@ func scanDetail(row interface{ Scan(...any) error }) (Detail, error) {
 	}
 	if err := json.Unmarshal([]byte(variants), &d.Variants); err != nil {
 		return Detail{}, fmt.Errorf("food %s variants: %w", d.ID, err)
+	}
+	// Older imports may contain collection notes and supplier placeholders.
+	if d.ImageURL != nil {
+		u, err := url.Parse(*d.ImageURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.Contains(strings.ToLower(u.Path), "/nopic/") {
+			d.ImageURL = nil
+		}
+	}
+	for i, v := range d.Variants {
+		if v.Name != nil && *v.Name == "份" {
+			d.Variants[i].Name = nil
+		}
 	}
 	d.Tags = json.RawMessage(tags)
 	if err := json.Unmarshal([]byte(foodSources), &d.FoodSources); err != nil {

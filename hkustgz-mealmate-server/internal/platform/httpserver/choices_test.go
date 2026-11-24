@@ -222,3 +222,52 @@ func TestMealChoiceReplayAfterReopen(t *testing.T) {
 		t.Fatalf("rows after replay: %d, err=%v", rows, err)
 	}
 }
+
+func TestChoiceListAcrossDevices(t *testing.T) {
+	db, request, alice, bob := testAccountsAPI(t)
+	seedChoiceFoods(t, db)
+	const path = "me/meal-choices"
+	_, err := db.Exec(`INSERT INTO meal_choice VALUES
+ ('a1','a','one','f','f:v','2026-11-23T12:00:00Z',NULL),
+ ('a2','a','two','g','g:v','2026-11-23T12:00:00.1Z',NULL),
+ ('a3','a','three','g','g:v','2026-11-23T12:00:00.1Z',NULL),
+ ('b1','b','one','f','f:v','2026-11-23T12:00:00Z',NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(token, suffix string) ([]map[string]any, *string) {
+		t.Helper()
+		w := request("GET", path+suffix, token, "")
+		var page struct {
+			Items []map[string]any
+			Next  *string `json:"next_cursor"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Items == nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		return page.Items, page.Next
+	}
+	rows, next := list(alice, "?limit=1")
+	if len(rows) != 1 || rows[0]["choice_id"] != "a3" || rows[0]["food_name"] != "面" || next == nil || *next != "a3" {
+		t.Fatal(rows, next)
+	}
+	if w := request("DELETE", path+"/a3", alice, ""); w.Code != 204 {
+		t.Fatal(w.Code)
+	}
+	rows, next = list(alice, "?cursor=a3")
+	if len(rows) != 2 || rows[0]["choice_id"] != "a2" || rows[1]["choice_id"] != "a1" || next != nil {
+		t.Fatal(rows, next)
+	}
+	rows, _ = list(bob, "")
+	if len(rows) != 1 || rows[0]["choice_id"] != "b1" {
+		t.Fatal(rows)
+	}
+	for _, suffix := range []string{"?cursor=a3", "?limit=0", "?user_id=a", "?limit=1&limit=2"} {
+		if w := request("GET", path+suffix, bob, ""); w.Code != 400 {
+			t.Fatal(suffix, w.Code)
+		}
+	}
+	if w := request("GET", path, "", ""); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+}

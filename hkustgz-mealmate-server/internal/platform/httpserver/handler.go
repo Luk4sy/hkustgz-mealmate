@@ -40,6 +40,7 @@ func NewHandlerWithRunner(db *sql.DB, run agent.Runner) *Handler {
 	mux.HandleFunc("PUT /api/v1/me/food-feedback/{food_id}", a.foodFeedback)
 	mux.HandleFunc("GET /api/v1/conversations", a.conversations)
 	mux.HandleFunc("POST /api/v1/conversations", a.conversations)
+	mux.HandleFunc("GET /api/v1/me/meal-choices", a.listChoices)
 	mux.HandleFunc("POST /api/v1/me/meal-choices", a.mealChoices)
 	mux.HandleFunc("GET /api/v1/me/meal-choices/{id}", a.mealChoices)
 	mux.HandleFunc("DELETE /api/v1/me/meal-choices/{id}", a.mealChoices)
