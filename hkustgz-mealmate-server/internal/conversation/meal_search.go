@@ -15,7 +15,33 @@ type ServingPlan struct {
 	SameStore bool     `json:"same_store,omitempty"`
 	Foods     []string `json:"foods,omitempty"`
 }
+
+// Phase1BMeal stores scoped ordinary conditions without importing A's free-text restrictions.
+type Phase1BMeal struct {
+	Ref                 string              `json:"meal_ref"`
+	Version             string              `json:"version"`
+	Date                string              `json:"date,omitempty"`
+	Meal                string              `json:"meal,omitempty"`
+	Keyword             string              `json:"keyword,omitempty"`
+	Preference          string              `json:"preference,omitempty"`
+	RestaurantID        string              `json:"restaurant_id,omitempty"`
+	Category            string              `json:"category,omitempty"`
+	BudgetYuan          *float64            `json:"max_budget_yuan"`
+	Target              int                 `json:"target_count"`
+	Exclusions          []OrdinaryExclusion `json:"exclusions,omitempty"`
+	Seen                map[string]bool     `json:"seen_food_ids,omitempty"`
+	LastRestaurants     []string            `json:"last_restaurant_ids,omitempty"`
+	ExcludedRestaurants []string            `json:"excluded_restaurant_ids,omitempty"`
+}
+
+type OrdinaryExclusion struct {
+	ID       string `json:"id"`
+	Term     string `json:"term"`
+	Evidence string `json:"evidence_status"`
+}
+
 type MealSearch struct {
+	Phase1B             *Phase1BMeal      `json:"phase_1b,omitempty"`
 	Preference          string            `json:"preference,omitempty"`
 	Plan                *ServingPlan      `json:"serving_plan,omitempty"`
 	FocusDish           string            `json:"focus_dish,omitempty"`

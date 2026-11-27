@@ -210,7 +210,7 @@ COMMIT 任一返回错误都按保守路径处理。用同一独立的有界收�
 
 ## Phase 1B 实施计划（Scope Revision 3）
 
-Scope Revision 3 基于 `dev/jingxu@849c5e87a834` 与本地 Revision 2 文档。新设计见 [Phase 1B 后端 Spec](../../../hkustgz-mealmate-server/specs/design/spec.md#phase-1b-架构冻结送审)。S-T12 原受控验收、S-T15 和 S-T17 已有记录继续有效。以下按[闭环报告](../specs/MealMate_Phase_1B_Design_Closure_Review.md)同步 AF-B-D01–AF-B-D06 的规则与待审方案。S-T12 补充与 S-T14 接线等候下一次审批及任务授权，A 保持正式入口。
+S-T12 实现基线为 `dev/jingxu@5d05450deb8e`。新设计见 [Phase 1B 后端 Spec](../../../hkustgz-mealmate-server/specs/design/spec.md#phase-1b-架构冻结送审)。原受控验收、S-T15 和 S-T17 的记录继续有效。S-T12 已获授权，S-T14 仍需单独授权。B 从正式 HTTP 路由通过显式注入做受控验收，生产切换须等待后续验收。既有启动配置用于兼容回归，B 不调用 A 的编排或自然语言规则。[闭环报告](../specs/MealMate_Phase_1B_Design_Closure_Review.md)
 
 B 拟采用原生终态工具，复核拒绝能由 SDK 在同一调用中正常回填。继续使用自由终态 JSON 会先停止 SDK，恢复只能依赖当前未验证的注入能力或另起循环。使用外层重开 Runner 的方式虽可复用 A 的重选代码，但不符合 Phase 1B 的唯一循环约束。
 
@@ -250,7 +250,19 @@ B 拟采用原生终态工具，复核拒绝能由 SDK 在同一调用中正常�
 
 当前代码审计仍见旧路径和受控 B 共用的限制入口。启动入口走旧版 A。受控 B 的 `loadDialogContext → ReadCandidateProfile` 仍读旧自由文本，`phaseToolResult → phaseCandidates → SearchForPhase1` 会读取旧资料状态，并可因为 `exclusions` 或 `RestrictionCheckRequired` 返回 `dietary_evidence_missing`。这些是实现差距。S-T12 获批后以 B 的普通偏好适配与能力说明替代这些依赖。旧版 A 的原有解析和拒绝无依据事实照常运行。
 
-### S-T12 Phase 1B 补充（待单独授权）
+### S-T12 Phase 1B 实施（受控验收）
+
+1. 先通过正式聊天路由复现 RED，旧受控入口首次遇到不合法参数就中断。依赖 S-T17 的外层执行器和共享预算，接入 B 的一次 SDK Run，非法结构返回关联的工具回执。对应 AF-AT35、AF-AT36、AF-AT38。
+2. 在该 Run 装配本人历史、卡片快照、普通口味上下文及已提交的 B 当餐条件。用带版本的补丁和精确引文查 SQLite、验证预算与推荐目标，保留空集、缺证据与技术故障的区别。对应 AF-AT31–AF-AT34、AF-AT39、AF-AT43、AF-AT44、AF-AT47、AF-AT48。
+3. 复用菜单事实读取组件，校验当轮事实凭据、选择提议及 Phrase ID，形成受控的结构化终态。第四次工具调用仍可提交。工具纠错与参数校验均在同一 SDK invocation 内完成。对应 AF-AT35、AF-AT36、AF-AT38、AF-AT42、AF-AT46。
+
+已核对的差异与交接点如下。
+
+- `NewPhase1BDialogue` 是受控的 B 入口。合法 Proposal 产出供后续核验的数据，路由目前以既有失败契约结束，历史和重放没有未核验正文或卡片。S-T14 接入同一事务中的最终核验、菜单变动时的单次重选、持久化及 SSE 发布。当前代码不进行生产切换。
+- 普通口味字段已能作为当餐条件或只读上下文。长期偏好的生产写入及可信存储、跨会话导入的确认承载仍待负责人确认。受控 S-T12 对缺确认的导入回澄清，不导入状态。当前用户消息作为条件变更依据，持久化的待确认来源仍需后续接线。
+- S-T16 验证真实 DeepSeek、React、兼容性与上线门槛。S-T12 仅使用可控模型和临时 SQLite，保留旧入口及公共 HTTP/SSE 契约。
+- S-T12 复审回归（AF-AT32/33/34/36/42）。同轮重查更新查询凭据，但沿用此前来源校验通过的当餐条件；明确修改仍须核对来源。点击菜品卡查现价以已验证的餐厅、菜品及已给定规格为准。工具收到冲突 ID 时在查询前返回冲突回执，不生成 `fact_id`。两项经正式路由与可控模型复现、修复后通过定向回归，等待独立复审。
+- S-T12 目标日期变更（AF-AT33/34/44/48）。仅在 B 的 `bindSearch` 和 `search_menu` 接入经来源校验的校园本地日期，用目标日构造餐次时间传入 SQLite 菜单查询。未指定日期的新餐取校园今天；重查与换批继承当餐日期。“改成今天”只更新日期。未来结果依据收录菜单和营业安排，无法确认目标日实际供餐或库存。以周五、周六营业对照和预算边界做正式路由回归；跨轮验收预置状态，S-T14 核验和发布仍单独实施。
 
 - [ ] **RED**　从正式 Handler 进入专用可控 B，先写 AF-AT31–AF-AT34、AF-AT36、AF-AT38、AF-AT42–AF-AT45、AF-AT47/48 的夹具。固定六种语句的结构化调用，对照入参相同却因 Go 语义规则变更的现状。脚本读取真实 SDK 工具消息决定纠正，禁止假模型绕过 SDK。记录 Runner 构造和 Run 次数、历史写入及工具计数。
 - [ ] **GREEN**　在 `internal/agent/dialog.go` 与 `model.go` 分开 B 装配与一次 SDK 执行入口，`provider.go` 只保留同次调用的校验包装。在 `phase_menu.go`、`phase_menu_conditions.go`、`menu_protocol.go` 引入冻结稿中的结构化条件、版本校验、`not_executed` 和终态工具声明。使用精确引文执行普通当餐变更，重复匹配须凭相邻上下文唯一定位。当前会话的当餐状态与长期资料分别授权。已经展示条件的跨会话导入继续走独立确认。B 单独接入当次选择，并断言选择及普通查询不写实际饮食记录或长期喜好。只核对普通偏好的归属、来源及版本。本人明确要保存时允许专用写入。旧过敏文本不改写，B 不套用旧 `restriction_check_required` 或 `dietary_evidence_missing` 门槛。明确长期偏好的语义授权单测验收，生产专用写入是否并入本任务待审批。按 AF-B-D06 接入 1–3 道与缺省 3 道，换批继承当餐目标，核对长期资料零写入。把 B 的 SQL 及状态读写从 A 语义层下面提取。拟在 `dialog_facts.go`、`meal_followup.go`、`restaurant_facts.go`、`venue_compare.go`、`choice.go`、`resume.go` 建 B 可用的结构化适配器，既有 A 包装继续运行。未接通 S-T14 时受控入口可显示工具往返证据，不能发布事实或推荐成功。

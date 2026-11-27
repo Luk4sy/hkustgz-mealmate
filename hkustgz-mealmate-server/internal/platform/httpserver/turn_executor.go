@@ -71,7 +71,7 @@ func (e *turnExecutor) submitCard(ctx context.Context, owner, id, client, text s
 	}
 	e.workers.Go(func() {
 		defer close(updates)
-		e.execute(agent.Request{CardRef: ref, UserID: owner, ConversationID: id, RequestID: turn.RequestID, Text: text, Emit: emit})
+		e.execute(agent.Request{CardRef: ref, UserID: owner, ConversationID: id, RequestID: turn.RequestID, UserMessageID: turn.UserMessage, Text: text, Emit: emit})
 	})
 	return turn, updates, nil
 }
