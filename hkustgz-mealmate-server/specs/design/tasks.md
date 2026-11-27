@@ -34,3 +34,63 @@ A 是最近的开发目标。当前 React 重构仍可按 de38bc9 的既有接�
 S-T05 实现定位、查重优先级和历史错误；S-T07 实现反馈及选择幂等；S-T08 验证 SSE/JSON 响应和错误映射；S-T10 验证 S12–S16。
 
 S-T07 与 S-T08 验证反馈响应丢失后的读回、选择恢复重放和删除幂等；S-T10 联调覆盖 S17–S19。
+
+## Agent Foundation Phase 1 任务拆解（V1 范围复审）
+
+扩展 S-T04–S-T08 与 S-T10。S-T11 已完成原契约与夹具验证。以下为单执行者顺序，范围复审合格后逐项获准执行。具体步骤见 [Implementation Plan](../../../docs/superpowers/plans/2026-11-26-agent-foundation-phase-1.md)。
+
+| 任务 | 依赖 | 工作范围与拟涉及文件 | 完成依据 |
+| --- | --- | --- | --- |
+| S-T11 | 已完成原阶段 | 已建立 Go 表驱动契约、可控模型夹具及 SDK 触发验证。V1 协议用例的同步清单纳入 S-T12 的首个红绿步骤。 | AF-AT01–AF-AT10、AF-AT24–AF-AT28 的夹具与断言。 |
+| S-T17 | S-T11、V1 范围复审 | `internal/platform/httpserver/turn_executor.go`、`internal/agent/model.go`、`dialog.go` 与相关测试。共享轮次预算与通用 context 贯穿模型、工具、复核及写入。 | AF-AT18、AF-AT21、AF-AT23。AF-AT30 在本任务只验旧工具响应、短路、写入及共享计数。COMMIT 结果不确定时按原轮次读回。 |
+| S-T12 | S-T17 | `internal/agent/menu_protocol.go` 及协议测试先同步 V1 契约。再迁 `dialog_context.go`、`menu_args.go`、`model.go`、`dialog.go`、`menu_turn.go` 的单人 `search_menu` 查询与提议。 | AF-AT01–AF-AT10、AF-AT22、AF-AT24–AF-AT28。AF-AT30 在新协议接入后验证单人菜单与旧工具的路由分流。 |
+| S-T15 | S-T12 | 后端 `internal/conversation/messages.go`、`card_reference.go` 与消息路由提供历史原引用。Web 历史解析与重试透传已认证会话中的原引用。 | AF-AT15–AF-AT17。旧卡刷新重试、同编号读回及跨账号保护通过。 |
+| S-T14 | S-T15、S-T12、S-T17 | `internal/agent/menu_turn.go`、`dialog.go`、`recommend.go`、`dialog_reply.go` 与 `internal/menu/search.go`。复核单人候选、备选及空集的一致快照，绑定正文与卡片。 | AF-AT02、AF-AT07、AF-AT11–AF-AT13、AF-AT20、AF-AT26–AF-AT29。核对价格、忌口、来源与发布时点。 |
+| S-T16 | S-T14 | 用正式 HTTP/SSE、React、可控模型和真实 DeepSeek 验收单人链路及现有通用能力。 | AF-AT01–AF-AT13、AF-AT15–AF-AT18、AF-AT20–AF-AT30 及相关回归。AF-AT30 在本任务完成系统验收。 |
+
+```mermaid
+flowchart LR
+    T11["S-T11 已完成"] --> R["V1 范围 Spec 复审"]
+    R --> T17["S-T17 通用取消与整轮预算"]
+    T17 --> T12["S-T12 单人菜单工具与提议"]
+    T12 --> T15["S-T15 历史卡片重试"]
+    T15 --> T14["S-T14 一致快照与发布"]
+    T14 --> T16["S-T16 V1 系统验收"]
+```
+
+### 需求追踪矩阵
+
+| 需求 | 架构决定 | 验收 | 实施任务 |
+| --- | --- | --- | --- |
+| AF-R01 | AD-01、AD-02、AD-05 | AF-AT01–AF-AT05、AF-AT09–AF-AT10、AF-AT13、AF-AT22、AF-AT26、AF-AT30 | S-T11、S-T12、S-T16 |
+| AF-R02 | AD-01、AD-02、AD-04 | AF-AT05–AF-AT10、AF-AT18、AF-AT23–AF-AT28、AF-AT30 | S-T11、S-T12、S-T16、S-T17 |
+| AF-R03 | AD-02、AD-03、AD-05 | AF-AT02、AF-AT07、AF-AT11–AF-AT13、AF-AT20、AF-AT23、AF-AT26–AF-AT29 | S-T14、S-T16、S-T17 |
+| AF-R04 | AD-03、AD-04、AD-05 | AF-AT15–AF-AT17、AF-AT21 | S-T15、S-T16、S-T17 |
+| AF-R05 | AD-01、AD-05 | AF-AT21、AF-AT23 | S-T16、S-T17 |
+| AF-R06 | AD-01、AD-02、AD-03、AD-04、AD-05 | AF-AT01、AF-AT06、AF-AT11、AF-AT13、AF-AT15–AF-AT18、AF-AT22–AF-AT25、AF-AT27–AF-AT30 | S-T11、S-T12、S-T14、S-T15、S-T16、S-T17 |
+
+### V1 范围变更记录
+
+| 旧编号或字段 | 处理 |
+| --- | --- |
+| S-T13、TBD-01、AF-AT14、AF-AT19 | 随多人配餐移出 V1 而退役。编号保留空位，未来如立项按 V2 独立设计。 |
+| AF-R05、AF-AT21、AF-AT23 | 继续验收通用取消与共享预算。AF-AT21 用可控 worker 或工具阻塞。 |
+| AF-R01–AF-R03、AD-02 | 保留先查菜单再从真实规格选择，发布前核验单人主卡、备选与空集。 |
+| AF-AT24–AF-AT28 | 仅覆盖 V1 的 ToolResult 与 Agent Proposal，继续验证非法形态、引用归属和公开正文。 |
+| `recommend_plan`、`plan_id`、ToolResult `data.plans` | 从 V1 内部协议移除，S-T12 开始时按测试设计同步已有 S-T11 实现。 |
+| AF-R04、AF-R06 与已存历史 | 继续保留 HTTP/SSE、同编号重放、引用重试、持久化与账号隔离。 |
+
+### 第一轮 Spec 变更记录
+
+| 文件 | Phase 1 改动与原因 |
+| --- | --- |
+| [共享 Spec](../../../docs/specs/开发-spec.md) | AF-R01、AF-R03、AF-R04、AF-R06。说明代选目标、正常推荐与备选分组，补齐历史 `card_ref` 和两种重试口径，沿用 HTTP/SSE。 |
+| [后端 Spec 索引](../README.md) | 记录现行文档用途、权威性和历史设计与本次送审的关系。 |
+| [后端需求与验收](spec.md) | 新增 AF-R01–AF-R06、AD-01–AD-05。既有 S04 明确只适用于三道目标，S13、S15、S20 补齐引用恢复和自然代选行为。 |
+| [后端测试设计](测试设计.md) | 建立首批验收场景，保留安全、数据、错误、幂等及隔离回归。 |
+| [后端任务拆解](tasks.md) | 建立 Phase 1 依赖、验收和需求追踪矩阵。 |
+| [规则优先设计](../../../docs/superpowers/specs/2026-11-22-meal-intent-design.md) | AF-R01、AF-R02。将 Go 预分流、整句匹配作为 DeepSeek 业务前提、Go 通过工具业务状态直接结束等规则标为历史实现。让模型基于工具反馈继续决策，保留旧离线行为与安全回归。 |
+| [多轮用餐设计](../../../docs/superpowers/specs/2026-11-24-multiturn-meal-agent-design.md) | AF-R01。更正推荐前资料必须完整的旧要求，与校园用餐设计允许无资料开始一致。 |
+| [Web 需求与验收](../../../hkustgz-mealmate-web/specs/design/spec.md) | AF-R04。补齐历史失败重试的原引用，交叉引用共享契约和 AF-AT15。 |
+
+区域外编号处理见 V1 变更记录，其余编号保持稳定。已延期的旧卡标价口语歧义仍按审计记录跟踪，AF-R04 解决的是失败后原引用丢失。
