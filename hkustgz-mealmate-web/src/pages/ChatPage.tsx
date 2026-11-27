@@ -25,6 +25,7 @@ import type {
   ChatResult,
   Conversation,
   Message,
+  Profile,
   Turn,
 } from '../types/api.ts'
 import type { PendingSend } from '../features/localState.ts'
@@ -42,12 +43,18 @@ import { FoodDetail } from '../components/FoodDetail.tsx'
 import { MenuSearch } from '../components/MenuSearch.tsx'
 import { Sheet } from '../components/Sheet.tsx'
 import { choiceLabelText } from '../components/FoodControls.tsx'
+import { BrandMark, Icon } from '../components/Icon.tsx'
+import type { IconName } from '../components/Icon.tsx'
+import { MealContext } from '../components/MealContext.tsx'
+import { composeMessage, conditionPhrase, groupConversations, hasConditions } from '../features/dining.ts'
+import type { MealConditions } from '../features/dining.ts'
 
 interface ChatPageProps {
   api: Api
   http: HttpClient
   token: string
   username: string
+  profile: Profile
   storage: StorageLike | null
   onUnauthorized: () => void
   onOpenProfile: () => void
@@ -73,7 +80,13 @@ interface LiveTurn {
 
 const EMPTY_HISTORY: Message[] = []
 const MAX_TEXT = 4000
-const STARTER = '午饭 15 元以内吃面'
+/** Example phrasings only; tapping one fills the composer for editing. */
+const STARTERS: { text: string; hint: string; icon: IconName }[] = [
+  { text: '午饭 15 元以内吃面', hint: '时段、预算和品类一句说完', icon: 'wallet' },
+  { text: '晚上想吃饭，最多十二块', hint: '口语也能听懂', icon: 'clock' },
+  { text: '想喝点热汤，清淡一些', hint: '按口味来挑', icon: 'leaf' },
+]
+const NO_CONDITIONS: MealConditions = {}
 const UNREADABLE_NOTE = '这条消息的部分内容无法识别，只显示了可读的正文。'
 
 function isBlockingPhase(phase: LivePhase): boolean {
@@ -107,7 +120,8 @@ function ProcessPanel({ steps, live }: { steps: string[]; live: boolean }): Reac
   return (
     <details className="process">
       <summary>
-        <span>处理过程 · {steps.length} 步</span>
+        <Icon name="sparkle" size={14} />
+        <span>{live ? '正在处理' : '处理过程'} · {steps.length} 步</span>
         {live ? <span className="process-now">{steps[steps.length - 1]}</span> : null}
       </summary>
       <ol>
@@ -126,21 +140,6 @@ function ErrorView({ error }: { error: ChatError }): React.JSX.Element {
   )
 }
 
-function Icon({ name }: { name: 'menu' | 'search' | 'plus' | 'refresh' | 'send' }): React.JSX.Element {
-  const paths: Record<string, string> = {
-    menu: 'M4 7h16M4 12h16M4 17h16',
-    search: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM20 20l-4-4',
-    plus: 'M12 5v14M5 12h14',
-    refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6',
-    send: 'M5 12h13M13 6l6 6-6 6',
-  }
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d={paths[name]} />
-    </svg>
-  )
-}
-
 /** The newest completed recommendation with cards in this conversation, if any. */
 function latestRecommendation(messages: Message[], live: LiveTurn | null): ChatResult | null {
   if (live?.phase === 'completed' && live.result?.kind === 'recommendation' && parseCards(live.result.cards).length > 0) {
@@ -154,7 +153,7 @@ function latestRecommendation(messages: Message[], live: LiveTurn | null): ChatR
   }
   return null
 }
-export function ChatPage({ api, http, token, username, storage, onUnauthorized, onOpenProfile, onLogout }: ChatPageProps): React.JSX.Element {
+export function ChatPage({ api, http, token, username, profile, storage, onUnauthorized, onOpenProfile, onLogout }: ChatPageProps): React.JSX.Element {
   const onUnauthorizedRef = useRef(onUnauthorized)
   onUnauthorizedRef.current = onUnauthorized
 
@@ -176,6 +175,13 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const [historyProgress, setHistoryProgress] = useState(0)
   const [input, setInput] = useState('')
+  const inputRef = useRef(input)
+  inputRef.current = input
+  // Client-only words for the next message, and what was last sent per conversation.
+  const [draftConditions, setDraftConditions] = useState<MealConditions>(NO_CONDITIONS)
+  const draftConditionsRef = useRef(draftConditions)
+  draftConditionsRef.current = draftConditions
+  const [appliedConditions, setAppliedConditions] = useState<Record<string, MealConditions>>({})
   const [reference, setReference] = useState<{ ref: CardRef; name: string } | null>(null)
   const [live, setLive] = useState<LiveTurn | null>(null)
   const [processByRequest, setProcessByRequest] = useState<Record<string, string[]>>({})
@@ -562,7 +568,14 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
             requestIdByClientRef.current[record.clientMessageId] = accepted.request_id
             updateLive(record.clientMessageId, { phase: 'streaming', accepted })
             setReference(null)
-            setInput((current) => (current === record.text ? '' : current))
+            const draft = draftConditionsRef.current
+            if (hasConditions(draft) && composeMessage(draft, inputRef.current) === record.text) {
+              setAppliedConditions((current) => ({ ...current, [record.conversationId]: { ...current[record.conversationId], ...draft } }))
+              setDraftConditions(NO_CONDITIONS)
+              setInput((current) => (composeMessage(draft, current) === record.text ? '' : current))
+            } else {
+              setInput((current) => (current === record.text ? '' : current))
+            }
           },
           onProgress: (step) => appendProcessStep(record.clientMessageId, step),
           onTextDelta: (delta) => appendDraftText(record.clientMessageId, delta),
@@ -682,6 +695,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     setActiveId(conversationId)
     setInput('')
     setReference(null)
+    setDraftConditions(NO_CONDITIONS)
     setNotice(null)
   }
 
@@ -697,6 +711,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
       setActiveId(conversation.conversation_id)
       setInput('')
       setReference(null)
+      setDraftConditions(NO_CONDITIONS)
       if (storage) saveConversationId(storage, username, conversation.conversation_id)
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -758,13 +773,13 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     if (!canSend) return
-    void sendMessage(input, undefined, reference?.ref)
+    void sendMessage(outgoing, undefined, reference?.ref)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && canSend) {
       event.preventDefault()
-      void sendMessage(input, undefined, reference?.ref)
+      void sendMessage(outgoing, undefined, reference?.ref)
     }
   }
 
@@ -773,14 +788,16 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     ? messages.find((message) => message.role === 'user' && message.client_message_id === liveForActive.clientMessageId)?.request_id ?? null
     : null
   const crossConversationLive = live && live.conversationId !== activeId ? live : null
-  const inputCount = Array.from(input).length
+  // The exact text that will be sent: the user's words, led by any drafted conditions.
+  const outgoing = composeMessage(draftConditions, input)
+  const inputCount = Array.from(outgoing).length
   const overLimit = inputCount > MAX_TEXT
   const blocking = liveForActive !== null && isBlockingPhase(liveForActive.phase)
   const canSend = storage !== null
     && activeId !== null
     && !blocking
     && !overLimit
-    && input.trim().length > 0
+    && outgoing.trim().length > 0
 
   const foodActions = useFoodActions({ api, token, username, storage, onUnauthorized: () => onUnauthorizedRef.current() })
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -805,14 +822,14 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     composerRef.current?.focus()
   }
 
-  function applyStarter(): void {
+  function applyStarter(text: string): void {
     setReference(null)
-    setInput(STARTER)
+    setInput(text)
     window.requestAnimationFrame(() => {
       const element = composerRef.current
       if (!element) return
       element.focus()
-      element.setSelectionRange(STARTER.length, STARTER.length)
+      element.setSelectionRange(text.length, text.length)
     })
   }
 
@@ -831,29 +848,46 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     return ''
   }
 
+
+  const conversationGroups = groupConversations(conversations, new Date())
+  const appliedForActive = (activeId ? appliedConditions[activeId] : undefined) ?? NO_CONDITIONS
+  const draftPhrase = conditionPhrase(draftConditions)
+  const accountInitial = Array.from(username.trim())[0]?.toUpperCase() ?? '我'
+
+  function removeDraft(key: keyof MealConditions): void {
+    setDraftConditions((current) => {
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+  }
+
   const sidebar = (
     <div className="rail-inner">
       <div className="brand">
-        <span className="brand-name">MealMate</span>
-        <span className="brand-sub">港科广校园餐单</span>
+        <BrandMark />
+        <div className="brand-text">
+          <span className="brand-name">MealMate</span>
+          <span className="brand-sub">港科广 · AI 用餐助手</span>
+        </div>
       </div>
       <div className="rail-actions">
         <button
           type="button"
-          className="button primary block"
+          className="button primary block new-chat"
           onClick={() => { setDrawerOpen(false); void handleCreateConversation() }}
           disabled={creating}
         >
-          <Icon name="plus" /> {creating ? '新建中…' : '新会话'}
+          <Icon name="plus" /> {creating ? '新建中…' : '开始新的一餐'}
         </button>
-        <button type="button" className="button secondary block" onClick={() => { setDrawerOpen(false); setSearchOpen(true) }}>
-          <Icon name="search" /> 搜菜单
+        <button type="button" className="button ghost block" onClick={() => { setDrawerOpen(false); setSearchOpen(true) }}>
+          <Icon name="search" /> 搜公开菜单
         </button>
       </div>
 
-      <nav className="rail-section" aria-label="会话">
-        <h2 className="section-label">会话</h2>
-        {conversationsLoading ? <p className="muted small">正在加载…</p> : null}
+      <nav className="rail-section rail-history" aria-label="会话">
+        <h2 className="section-label">最近会话</h2>
+        {conversationsLoading ? <p className="muted small rail-hint">正在加载…</p> : null}
         {conversationsError ? (
           <div className="alert small" role="alert">
             <p>{conversationsError}</p>
@@ -861,76 +895,106 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
           </div>
         ) : null}
         {!conversationsLoading && !conversationsError && conversations.length === 0 ? (
-          <p className="muted small">还没有会话。</p>
+          <p className="muted small rail-hint">还没有会话。开始新的一餐吧。</p>
         ) : null}
-        <ul className="conversations">
-          {conversations.map((conversation) => (
-            <li key={conversation.conversation_id}>
-              <button
-                type="button"
-                className={conversation.conversation_id === activeId ? 'conversation is-active' : 'conversation'}
-                aria-current={conversation.conversation_id === activeId ? 'page' : undefined}
-                onClick={() => { setDrawerOpen(false); selectConversation(conversation.conversation_id) }}
-              >
-                <span>{formatDateTime(conversation.created_at)}</span>
-                {live && live.conversationId === conversation.conversation_id && live.phase !== 'completed' ? (
-                  <span className="conversation-flag">{liveStatusText(live)}</span>
+        {conversationGroups.map((group) => (
+          <div key={group.label} className="conv-group">
+            <p className="conv-day">{group.label}</p>
+            <ul className="conversations">
+              {group.items.map((conversation) => {
+                const active = conversation.conversation_id === activeId
+                const flagged = live && live.conversationId === conversation.conversation_id && live.phase !== 'completed'
+                return (
+                  <li key={conversation.conversation_id}>
+                    <button
+                      type="button"
+                      className={active ? 'conversation is-active' : 'conversation'}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => { setDrawerOpen(false); selectConversation(conversation.conversation_id) }}
+                    >
+                      <Icon name="chat" size={16} />
+                      <span className="conversation-text">
+                        <span className="conversation-title">{formatClock(conversation.created_at)} 开始的会话</span>
+                        {flagged ? <span className="conversation-flag">{liveStatusText(live)}</span> : null}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <section className="rail-section" aria-label="我的选择">
+        <div className="rail-section-head">
+          <h2 className="section-label">我的选择</h2>
+          <button type="button" className="text-button" onClick={foodActions.refreshChoices}>刷新</button>
+        </div>
+        {foodActions.listNotice ? <p className="muted small" role="status">{foodActions.listNotice}</p> : null}
+        {pendingChoices.length === 0 && confirmedChoices.length === 0 && !foodActions.listNotice ? (
+          <p className="muted small rail-hint">点卡片上的“就吃这个”，选择会记在这里。</p>
+        ) : null}
+        <ul className="my-choices">
+          {pendingChoices.map((item) => (
+            <li key={item.clientChoiceId} className="my-choice pending">
+              <p className="my-choice-name">{choiceLabelText(item.label)}</p>
+              <p className="micro-status warn">{item.localStatus === 'conflict' ? '记录冲突，已停止重试' : '待确认'}</p>
+              <div className="row">
+                {item.localStatus !== 'conflict' ? (
+                  <button type="button" className="text-button" disabled={foodActions.busyChoice.has(item.foodId)} onClick={() => foodActions.resume(item)}>确认</button>
                 ) : null}
-              </button>
+                <button
+                  type="button"
+                  className="text-button quiet"
+                  onClick={() => {
+                    if (window.confirm('清除后本机将无法再确认这条选择；服务器上若已记录不会被删除。确定清除？')) foodActions.discard(item)
+                  }}
+                >
+                  清除本地记录
+                </button>
+              </div>
+              {foodActions.choiceMessage[item.foodId] ? <p className="micro-status">{foodActions.choiceMessage[item.foodId]}</p> : null}
+            </li>
+          ))}
+          {confirmedChoices.slice().reverse().map((item) => (
+            <li key={item.choiceId} className="my-choice">
+              <p className="my-choice-name">{choiceLabelText(item.label)}</p>
+              <div className="my-choice-meta">
+                <span className="micro-status">{item.undoUnconfirmed ? '撤销待确认' : `已选 · ${formatDateTime(item.createdAt)}`}</span>
+                <button type="button" className="text-button" disabled={!foodActions.canPersist || foodActions.busyChoice.has(item.foodId)} onClick={() => foodActions.undo(item)}>
+                  {item.undoUnconfirmed ? '再次撤销' : '撤销'}
+                </button>
+              </div>
             </li>
           ))}
         </ul>
-      </nav>
-
-        <section className="rail-section" aria-label="我的选择">
-          <div className="row">
-            <h2 className="section-label">我的选择</h2>
-            <button type="button" className="text-button" onClick={foodActions.refreshChoices}>刷新选择</button>
-          </div>
-          {foodActions.listNotice ? <p role="status">{foodActions.listNotice}</p> : null}
-          <ul className="my-choices">
-            {pendingChoices.map((item) => (
-              <li key={item.clientChoiceId} className="my-choice pending">
-                <p>{choiceLabelText(item.label)}</p>
-                <p className="micro-status warn">{item.localStatus === 'conflict' ? '记录冲突，已停止重试' : '待确认'}</p>
-                <div className="row">
-                  {item.localStatus !== 'conflict' ? (
-                    <button type="button" className="text-button" disabled={foodActions.busyChoice.has(item.foodId)} onClick={() => foodActions.resume(item)}>确认</button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="text-button quiet"
-                    onClick={() => {
-                      if (window.confirm('清除后本机将无法再确认这条选择；服务器上若已记录不会被删除。确定清除？')) foodActions.discard(item)
-                    }}
-                  >
-                    清除本地记录
-                  </button>
-                </div>
-                {foodActions.choiceMessage[item.foodId] ? <p className="micro-status">{foodActions.choiceMessage[item.foodId]}</p> : null}
-              </li>
-            ))}
-            {confirmedChoices.slice().reverse().map((item) => (
-              <li key={item.choiceId} className="my-choice">
-                <p>{choiceLabelText(item.label)}</p>
-                <p className="micro-status">{item.undoUnconfirmed ? '撤销待确认' : `已选 · ${formatDateTime(item.createdAt)}`}</p>
-                <div className="row">
-                  <button type="button" className="text-button" disabled={!foodActions.canPersist || foodActions.busyChoice.has(item.foodId)} onClick={() => foodActions.undo(item)}>
-                    {item.undoUnconfirmed ? '再次撤销' : '撤销'}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
+      </section>
 
       <div className="rail-footer">
-        <span className="account" title={username}>{username}</span>
-        <button type="button" className="text-button" onClick={() => { setDrawerOpen(false); onOpenProfile() }}>口味与忌口</button>
-        <button type="button" className="text-button quiet" onClick={onLogout}>退出</button>
+        <button type="button" className="account-card" onClick={() => { setDrawerOpen(false); onOpenProfile() }}>
+          <span className="avatar" aria-hidden="true">{accountInitial}</span>
+          <span className="account-text">
+            <span className="account" title={username}>{username}</span>
+            <span className="account-sub">口味与忌口</span>
+          </span>
+          <Icon name="chevron" size={16} />
+        </button>
+        <button type="button" className="icon-button" onClick={onLogout} aria-label="退出登录" title="退出登录">
+          <Icon name="logout" />
+        </button>
       </div>
     </div>
   )
+
+  function assistantHead(createdAt?: string): React.JSX.Element {
+    return (
+      <p className="turn-meta">
+        <span className="turn-name">MealMate</span>
+        {createdAt ? <time className="stamp" dateTime={createdAt}>{formatClock(createdAt)}</time> : null}
+      </p>
+    )
+  }
 
   return (
     <FoodActionsContext.Provider value={foodActions}>
@@ -944,7 +1008,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
             </button>
             <div className="chat-bar-title">
               <h1 id="chat-title">今天吃什么</h1>
-              <p className="muted small">{activeConversation ? `会话 · ${formatDateTime(activeConversation.created_at)}` : activeId ? '当前会话' : '还没有会话'}</p>
+              <p className="muted small">{activeConversation ? `${formatDateTime(activeConversation.created_at)} 开始` : activeId ? '当前会话' : '还没有会话'}</p>
             </div>
             <button type="button" className="icon-button" onClick={() => void handleRefreshHistory()} disabled={!activeId || refreshing} aria-label="刷新历史" title="刷新历史">
               <Icon name="refresh" />
@@ -953,6 +1017,17 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
               <Icon name="search" />
             </button>
           </header>
+
+          {activeId ? (
+            <MealContext
+              draft={draftConditions}
+              applied={appliedForActive}
+              preferences={profile.preferences_text}
+              disabled={storage === null}
+              onChange={setDraftConditions}
+              onOpenProfile={onOpenProfile}
+            />
+          ) : null}
 
           {storage === null ? <p className="banner warn" role="status">浏览器本地存储不可用：无法安全保存待确认消息和选择，发送与“就吃这个”已停用。</p> : null}
           {notice ? (
@@ -986,15 +1061,21 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
           >
             <div className="thread" aria-live="polite">
               {!activeId && !conversationsLoading ? (
-                <div className="empty">
+                <div className="welcome">
+                  <BrandMark size={56} />
                   <h2>先开一个会话</h2>
-                  <p>说出时段、预算和想吃的，MealMate 会从校园菜单里挑几道给你。</p>
+                  <p>说出时段、预算和想吃的，MealMate 会从校园真实菜单里挑几道给你。</p>
                   <button type="button" className="button primary" onClick={() => void handleCreateConversation()} disabled={creating}>
-                    {creating ? '正在创建…' : '新会话'}
+                    <Icon name="plus" /> {creating ? '正在创建…' : '开始新的一餐'}
                   </button>
                 </div>
               ) : null}
-              {historyLoading ? <p className="muted center" role="status">正在加载历史…{historyProgress > 0 ? `（已读 ${historyProgress} 条）` : ''}</p> : null}
+              {historyLoading ? (
+                <div className="history-loading" role="status">
+                  <span className="typing" aria-hidden="true"><i /><i /><i /></span>
+                  正在加载历史…{historyProgress > 0 ? `（已读 ${historyProgress} 条）` : ''}
+                </div>
+              ) : null}
               {historyError ? (
                 <div className="alert" role="alert">
                   <p>{historyError}</p>
@@ -1002,11 +1083,22 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                 </div>
               ) : null}
               {activeId && !historyLoading && !historyError && messages.length === 0 && !liveForActive ? (
-                <div className="empty">
+                <div className="welcome">
+                  <BrandMark size={56} />
                   <h2>这餐想怎么吃？</h2>
-                  <p>告诉我时段、预算和想吃的，例如：</p>
-                  <button type="button" className="suggestion" onClick={applyStarter}>{STARTER}</button>
-                  <p className="muted small">会按你资料里的忌口核对；点上面的问法可以先改再发。</p>
+                  <p>说说时段、预算和想吃的，我会从校园真实菜单里挑几道，并按你资料里的忌口核对。</p>
+                  <ul className="starters" aria-label="问法示例">
+                    {STARTERS.map((starter) => (
+                      <li key={starter.text}>
+                        <button type="button" className="starter" onClick={() => applyStarter(starter.text)}>
+                          <span className="starter-icon"><Icon name={starter.icon} size={18} /></span>
+                          <span className="starter-text">{starter.text}</span>
+                          <span className="starter-hint">{starter.hint}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="muted small">点一下会先填进输入框，可以改完再发。</p>
                 </div>
               ) : null}
 
@@ -1024,17 +1116,22 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                 }
                 return (
                   <article key={message.message_id} className="turn assistant">
-                    <ProcessPanel steps={message.request_id ? processByRequest[message.request_id] ?? [] : []} live={false} />
-                    {message.result ? (
-                      <ResultView api={api} onAsk={askCard} result={message.result} messageId={message.message_id} />
-                    ) : message.text ? <p className="reply-text">{message.text}</p> : null}
-                    {message.unreadable ? <p className="micro-status warn">{UNREADABLE_NOTE}</p> : null}
-                    {message.error ? <ErrorView error={message.error} /> : null}
-                    {message.status === 'pending' ? <p className="muted small" role="status">正在处理…</p> : null}
-                    {message.status === 'failed' && message.error?.retryable && !blocking ? (
-                      <button type="button" className="button secondary small" onClick={() => retryHistoryMessage(message)}>再试一次</button>
-                    ) : null}
-                    <time className="stamp" dateTime={message.created_at}>{formatClock(message.created_at)}</time>
+                    <BrandMark size={32} />
+                    <div className="turn-body">
+                      {assistantHead(message.created_at)}
+                      <ProcessPanel steps={message.request_id ? processByRequest[message.request_id] ?? [] : []} live={false} />
+                      {message.result ? (
+                        <ResultView api={api} onAsk={askCard} result={message.result} messageId={message.message_id} />
+                      ) : message.text ? <p className="reply-text">{message.text}</p> : null}
+                      {message.unreadable ? <p className="micro-status warn">{UNREADABLE_NOTE}</p> : null}
+                      {message.error ? <ErrorView error={message.error} /> : null}
+                      {message.status === 'pending' ? <p className="muted small" role="status">正在处理…</p> : null}
+                      {message.status === 'failed' && message.error?.retryable && !blocking ? (
+                        <div className="row">
+                          <button type="button" className="button secondary small" onClick={() => retryHistoryMessage(message)}>再试一次</button>
+                        </div>
+                      ) : null}
+                    </div>
                   </article>
                 )
               })}
@@ -1047,48 +1144,53 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                     </article>
                   ) : null}
                   <article className={`turn assistant phase-${liveForActive.phase}`} aria-busy={isBlockingPhase(liveForActive.phase) && liveForActive.phase !== 'unconfirmed'}>
-                    {liveForActive.phase !== 'completed' ? (
-                      <p className={`live-status phase-${liveForActive.phase}`} role="status">
-                        {(liveForActive.phase === 'submitting' || liveForActive.phase === 'streaming' || liveForActive.phase === 'recovering') ? <span className="dot" aria-hidden="true" /> : null}
-                        {liveStatusText(liveForActive)}
-                      </p>
-                    ) : null}
-                    <ProcessPanel steps={liveForActive.processSteps} live={liveForActive.phase === 'streaming' && !liveForActive.result} />
-                    {liveForActive.result ? (
-                      <ResultView api={api} onAsk={askCard} result={liveForActive.result} messageId={liveForActive.accepted?.assistant_message_id ?? null} />
-                    ) : liveForActive.draftText ? <p className="reply-text streaming">{liveForActive.draftText}</p> : null}
-                    {liveForActive.error ? <ErrorView error={liveForActive.error} /> : null}
-                    {liveForActive.notice ? (
-                      <p className="muted small">{liveForActive.notice}</p>
-                    ) : null}
-                    {liveForActive.phase === 'unconfirmed' ? (
-                      <div className="row">
-                        {liveForActive.reason === 'not_found' ? (
-                          <button type="button" className="button primary small" onClick={retryOriginal}>用原编号重试</button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="button secondary small"
-                          onClick={() => {
-                            const record = pendingRef.current
-                            if (record) void beginRecovery(record)
-                          }}
-                        >
-                          重新查询
-                        </button>
-                      </div>
-                    ) : null}
-                    {liveForActive.phase === 'failed' ? (
-                      <div className="row">
-                        {liveForActive.error?.retryable ? (
-                          <button type="button" className="button primary small" onClick={retryNew}>再试一次</button>
-                        ) : null}
+                    <BrandMark size={32} />
+                    <div className="turn-body">
+                      {assistantHead()}
+                      {liveForActive.phase !== 'completed' ? (
+                        <p className={`live-status phase-${liveForActive.phase}`} role="status">
+                          {(liveForActive.phase === 'submitting' || liveForActive.phase === 'streaming' || liveForActive.phase === 'recovering')
+                            ? <span className="typing" aria-hidden="true"><i /><i /><i /></span> : null}
+                          {liveStatusText(liveForActive)}
+                        </p>
+                      ) : null}
+                      <ProcessPanel steps={liveForActive.processSteps} live={liveForActive.phase === 'streaming' && !liveForActive.result} />
+                      {liveForActive.result ? (
+                        <ResultView api={api} onAsk={askCard} result={liveForActive.result} messageId={liveForActive.accepted?.assistant_message_id ?? null} />
+                      ) : liveForActive.draftText ? <p className="reply-text streaming">{liveForActive.draftText}</p> : null}
+                      {liveForActive.error ? <ErrorView error={liveForActive.error} /> : null}
+                      {liveForActive.notice ? (
+                        <p className="muted small">{liveForActive.notice}</p>
+                      ) : null}
+                      {liveForActive.phase === 'unconfirmed' ? (
+                        <div className="row">
+                          {liveForActive.reason === 'not_found' ? (
+                            <button type="button" className="button primary small" onClick={retryOriginal}>用原编号重试</button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="button secondary small"
+                            onClick={() => {
+                              const record = pendingRef.current
+                              if (record) void beginRecovery(record)
+                            }}
+                          >
+                            重新查询
+                          </button>
+                        </div>
+                      ) : null}
+                      {liveForActive.phase === 'failed' ? (
+                        <div className="row">
+                          {liveForActive.error?.retryable ? (
+                            <button type="button" className="button primary small" onClick={retryNew}>再试一次</button>
+                          ) : null}
+                          <button type="button" className="button secondary small" onClick={() => void refreshAfterTerminal(liveForActive.conversationId, liveForActive.clientMessageId)}>刷新历史</button>
+                        </div>
+                      ) : null}
+                      {liveForActive.phase === 'completed' && liveForActive.notice ? (
                         <button type="button" className="button secondary small" onClick={() => void refreshAfterTerminal(liveForActive.conversationId, liveForActive.clientMessageId)}>刷新历史</button>
-                      </div>
-                    ) : null}
-                    {liveForActive.phase === 'completed' && liveForActive.notice ? (
-                      <button type="button" className="button secondary small" onClick={() => void refreshAfterTerminal(liveForActive.conversationId, liveForActive.clientMessageId)}>刷新历史</button>
-                    ) : null}
+                      ) : null}
+                    </div>
                   </article>
                 </>
               ) : null}
@@ -1099,33 +1201,63 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
             <form className="composer" onSubmit={handleSubmit} aria-label="发送消息">
               {latestRec ? (
                 <div className="quick" role="group" aria-label="接着最近一批推荐">
+                  <span className="quick-label">接着这批</span>
                   {latestRecCards >= 2 ? (
                     <button type="button" className="chip-button" disabled={blocking || storage === null} onClick={() => sendQuick('第二个在哪？')}>第二个在哪？</button>
                   ) : null}
-                  <button type="button" className="chip-button" disabled={blocking || storage === null} onClick={() => sendQuick('换一批')}>换一批</button>
+                  <button type="button" className="chip-button" disabled={blocking || storage === null} onClick={() => sendQuick('换一批')}>
+                    <Icon name="refresh" size={14} /> 换一批
+                  </button>
                 </div>
               ) : null}
-              {reference && <div className="quick">正在问「{reference.name}」 <button className="text-button" type="button" onClick={() => setReference(null)}>取消引用</button></div>}
               <div className="composer-box">
-                <label className="sr-only" htmlFor="composer-input">消息内容</label>
-                <textarea
-                  id="composer-input"
-                  ref={composerRef}
-                  name="message"
-                  rows={1}
-                  value={input}
-                  onChange={(event) => setInput(event.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={reference ? "想问这道菜什么？" : "今天想吃什么？"}
-                  aria-describedby="composer-help"
-                  enterKeyHint="send"
-                />
-                <button type="submit" className="send-button" disabled={!canSend} aria-label="发送">
-                  <Icon name="send" />
-                </button>
+                {reference || hasConditions(draftConditions) ? (
+                  <div className="composer-tokens">
+                    {draftConditions.meal ? (
+                      <span className="token">
+                        <Icon name="clock" size={14} /> {draftConditions.meal}
+                        <button type="button" className="token-remove" onClick={() => removeDraft('meal')} aria-label={`去掉「${draftConditions.meal}」`}><Icon name="close" size={12} /></button>
+                      </span>
+                    ) : null}
+                    {draftConditions.budgetYuan !== undefined ? (
+                      <span className="token">
+                        <Icon name="wallet" size={14} /> {draftConditions.budgetYuan} 元以内
+                        <button type="button" className="token-remove" onClick={() => removeDraft('budgetYuan')} aria-label="去掉预算"><Icon name="close" size={12} /></button>
+                      </span>
+                    ) : null}
+                    {reference ? (
+                      <span className="token token-ref">
+                        <Icon name="chat" size={14} /> 正在问「{reference.name}」
+                        <button type="button" className="token-remove" onClick={() => setReference(null)} aria-label="取消引用"><Icon name="close" size={12} /></button>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                <div className="composer-row">
+                  <label className="sr-only" htmlFor="composer-input">消息内容</label>
+                  <textarea
+                    id="composer-input"
+                    ref={composerRef}
+                    name="message"
+                    rows={1}
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder={reference ? '想问这道菜什么？' : draftPhrase ? '还想补充什么？也可以直接发送' : '今天想吃什么？'}
+                    aria-describedby="composer-help"
+                    enterKeyHint="send"
+                  />
+                  <button type="submit" className="send-button" disabled={!canSend} aria-label="发送">
+                    <Icon name="send" />
+                  </button>
+                </div>
               </div>
-              <p id="composer-help" className={overLimit ? 'composer-help error' : 'composer-help'}>
-                {overLimit ? `已超过 ${MAX_TEXT} 字（${inputCount}）` : 'Enter 发送 · Shift+Enter 换行'}
+              <p id="composer-help" className={overLimit ? 'composer-help error' : draftPhrase ? 'composer-help preview' : 'composer-help'}>
+                {overLimit
+                  ? `已超过 ${MAX_TEXT} 字（${inputCount}）`
+                  : draftPhrase
+                    ? `将发送：${outgoing.trim() ? outgoing : draftPhrase}`
+                    : 'Enter 发送 · Shift+Enter 换行 · 推荐按资料里的忌口核对'}
               </p>
             </form>
           ) : null}

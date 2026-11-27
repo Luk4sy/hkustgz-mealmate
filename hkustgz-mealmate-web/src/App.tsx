@@ -15,6 +15,7 @@ import { LoginPage } from './pages/LoginPage.tsx'
 import { ProfilePage } from './pages/ProfilePage.tsx'
 import { ChatPage } from './pages/ChatPage.tsx'
 import { describeError } from './features/errors.ts'
+import { BrandMark } from './components/Icon.tsx'
 
 type Page = 'profile' | 'chat'
 
@@ -99,6 +100,7 @@ export function App(): React.JSX.Element {
   if (auth && (profileLoading || (!profile && !profileError))) {
     return (
       <main className="splash" role="status">
+        <BrandMark size={52} />
         <p className="brand-name">MealMate</p>
         <p className="muted">正在读取账号资料…</p>
       </main>
@@ -142,6 +144,7 @@ export function App(): React.JSX.Element {
       http={http}
       token={auth.token}
       username={auth.username}
+      profile={profile}
       storage={storage}
       onUnauthorized={() => expireSession()}
       onOpenProfile={() => setPage('profile')}

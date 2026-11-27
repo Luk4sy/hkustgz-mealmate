@@ -39,6 +39,8 @@ function accountFor(username) {
       conversations: [],
       messages: new Map(),
       turns: new Map(),
+      feedback: new Map(),
+      choices: [],
     }
     accounts.set(username, account)
   }
@@ -84,30 +86,103 @@ function writeSplitTextDelta(res, text) {
   }, 80)
 }
 
-function card() {
+// 以下菜品、价格和位置都是 fixture 示例，不是真实菜单。三张卡覆盖：完整信息、
+// 超长菜名且缺位置、价格未知；均无图片，用于检查纯文字卡片布局。
+const FIXTURE_FOODS = [
+  {
+    food_id: 'food_fixture_1', food_name: '番茄牛腩饭', restaurant_id: 'rest_fixture_3', restaurant_name: '第三食堂（示例）',
+    location: '二楼 12 号窗口', category: '盖饭', variants: [
+      { variant_id: 'var_fixture_1_std', name: '标准份', price_yuan: 18.5, active: true },
+      { variant_id: 'var_fixture_1_big', name: '大份', price_yuan: 21, active: true },
+    ],
+    reason: '契约 fixture 示例：在预算内，米饭主食，口味偏酸甜。', annotations: [], tags: ['米饭'],
+  },
+  {
+    food_id: 'food_fixture_2', food_name: '港式叉烧双拼饭配例汤（加大份，含溏心蛋与时蔬）', restaurant_id: 'rest_fixture_1', restaurant_name: '第一食堂（示例）',
+    location: null, category: '烧腊', variants: [
+      { variant_id: 'var_fixture_2_big', name: '加大份', price_yuan: 22, active: true },
+    ],
+    reason: '契约 fixture 示例：菜名很长、位置未记录，用于检查换行与未知值。', annotations: ['推断：微辣'], tags: [],
+  },
+  {
+    food_id: 'food_fixture_3', food_name: '清汤牛肉面', restaurant_id: 'rest_fixture_3', restaurant_name: '第三食堂（示例）',
+    location: '一楼面档', category: '面食', variants: [
+      { variant_id: 'var_fixture_3_std', name: null, price_yuan: null, active: true },
+    ],
+    reason: '契约 fixture 示例：价格未知，不能显示为零元。', annotations: [], tags: ['面'],
+  },
+]
+
+const FIXTURE_SOURCE = {
+  source_id: 'src_fixture', type: 'workbook', name: '契约 fixture 示例数据', url: null,
+  evidence_ref: 'fixture', collected_at: null, scope: 'food',
+}
+
+function cardOf(food) {
+  const variant = food.variants[0]
   return {
-    card_id: 'card_fixture_1',
-    food_id: 'food_fixture_1',
-    food_name: '番茄牛腩饭',
-    variant_name: '标准份',
-    price_yuan: 18.5,
+    card_id: food.food_id + ':' + variant.variant_id,
+    food_id: food.food_id,
+    variant_id: variant.variant_id,
+    restaurant_id: food.restaurant_id,
+    food_name: food.food_name,
+    variant_name: variant.name,
+    price_yuan: variant.price_yuan,
     currency: 'CNY',
-    restaurant_name: '第三食堂',
-    location: '二楼 12 号窗口',
-    reason: '契约 fixture 示例卡片，不是真实菜品。',
+    restaurant_name: food.restaurant_name,
+    location: food.location,
+    image_url: null,
+    reason: food.reason,
+    annotations: food.annotations,
+    source_ids: ['src_fixture'],
   }
 }
 
-function resultFor(text) {
+function card() {
+  return cardOf(FIXTURE_FOODS[0])
+}
+
+function foodDetailOf(food) {
   return {
+    food_id: food.food_id, food_name: food.food_name, restaurant_id: food.restaurant_id,
+    restaurant_name: food.restaurant_name, location: food.location, category: food.category,
+    image_url: null, currency: 'CNY', active: true, restaurant_active: true, review_hold: false,
+    variants: food.variants, tags: food.tags, sources: [FIXTURE_SOURCE],
+  }
+}
+
+function resultFor(text, userText = '') {
+  if (userText.includes('第二个在哪')) {
+    const second = FIXTURE_FOODS[1]
+    return {
+      kind: 'answer', text: '第二道「' + second.food_name + '」在' + second.restaurant_name + '，具体窗口位置没有记录。',
+      cards: [], alternatives: [], partial: false, warnings: [], sources: [],
+    }
+  }
+  if (userText.includes('换一批')) {
+    return {
+      kind: 'recommendation', text: '换了一批，只找到 1 道符合条件的。',
+      cards: [cardOf(FIXTURE_FOODS[2])], alternatives: [], partial: true,
+      warnings: ['fixture 示例：剩余候选不足三道。'], sources: [FIXTURE_SOURCE],
+    }
+  }
+  const result = {
     kind: 'recommendation',
     text,
-    cards: [card()],
+    cards: FIXTURE_FOODS.map(cardOf),
     alternatives: [],
     partial: false,
     warnings: [],
-    sources: [],
+    sources: [FIXTURE_SOURCE],
   }
+  if (userText.includes('店')) {
+    result.restaurant_cards = [{
+      restaurant_id: 'rest_fixture_3', restaurant_name: '第三食堂（示例）', location: '学生活动中心旁',
+      opening_status: 'open', closes_at: '20:30', categories: ['盖饭', '面食'],
+      preview: [cardOf(FIXTURE_FOODS[0])], sources: [FIXTURE_SOURCE],
+    }]
+  }
+  return result
 }
 
 function messageOf(message) {
@@ -144,14 +219,14 @@ function startStream(res, account, conversation, turn) {
   }
   const messages = account.messages.get(conversation.conversation_id)
   const assistant = messages.find((message) => message.message_id === turn.assistant_message_id)
-  const finalText = '测试回复：分批事件已收到。'
+  const finalText = '测试回复：分批事件已收到。以下三道是 fixture 示例，不是真实菜单。'
   let finished = false
 
   function finish() {
     if (finished) return
     finished = true
     turn.status = 'completed'
-    turn.result = resultFor(finalText)
+    turn.result = resultFor(finalText, turn.text)
     assistant.status = 'completed'
     assistant.text = finalText
     assistant.result = turn.result
@@ -219,8 +294,100 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  // 公开菜单接口（不需要登录），返回 fixture 示例菜品。
+  const foodMatch = /^\/api\/v1\/foods\/([^/]+)$/.exec(path)
+  if (foodMatch && req.method === 'GET') {
+    const food = FIXTURE_FOODS.find((item) => item.food_id === decodeURIComponent(foodMatch[1]))
+    if (!food) sendError(res, 404, 'not_found', '未找到该菜品')
+    else sendJson(res, 200, foodDetailOf(food))
+    return
+  }
+  if (path === '/api/v1/foods' && req.method === 'GET') {
+    const q = url.searchParams.get('q') ?? ''
+    const budget = Number(url.searchParams.get('budget_yuan') ?? 'Infinity')
+    const items = FIXTURE_FOODS
+      .filter((food) => !q.trim() || food.food_name.includes(q.trim()) || (food.category ?? '').includes(q.trim()))
+      .filter((food) => food.variants.some((variant) => variant.price_yuan === null || variant.price_yuan <= budget))
+      .map(foodDetailOf)
+    sendJson(res, 200, { items })
+    return
+  }
+  const menuMatch = /^\/api\/v1\/restaurants\/([^/]+)\/menu$/.exec(path)
+  if (menuMatch && req.method === 'GET') {
+    const restaurantId = decodeURIComponent(menuMatch[1])
+    sendJson(res, 200, {
+      restaurant_id: restaurantId,
+      items: FIXTURE_FOODS.filter((food) => food.restaurant_id === restaurantId).map(foodDetailOf),
+    })
+    return
+  }
+
   const account = authenticated(req, res)
   if (!account) return
+
+  if (path === '/api/v1/me/food-feedback' && req.method === 'GET') {
+    const foodId = url.searchParams.get('food_id') ?? ''
+    sendJson(res, 200, account.feedback.get(foodId) ?? { food_id: foodId, value: null, updated_at: null })
+    return
+  }
+  const feedbackMatch = /^\/api\/v1\/me\/food-feedback\/([^/]+)$/.exec(path)
+  if (feedbackMatch && req.method === 'PUT') {
+    const body = await readBody(req).catch(() => ({}))
+    const foodId = decodeURIComponent(feedbackMatch[1])
+    if (body.value !== null && body.value !== 'liked' && body.value !== 'disliked') {
+      sendError(res, 400, 'invalid_input', '反馈值不正确')
+      return
+    }
+    const entry = { food_id: foodId, value: body.value, updated_at: body.value === null ? null : nowIso() }
+    account.feedback.set(foodId, entry)
+    sendJson(res, 200, entry)
+    return
+  }
+  if (path === '/api/v1/me/meal-choices' && req.method === 'GET') {
+    sendJson(res, 200, { items: [...account.choices].reverse(), next_cursor: null })
+    return
+  }
+  if (path === '/api/v1/me/meal-choices' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}))
+    const existing = account.choices.find((item) => item.client_choice_id === body.client_choice_id)
+    if (existing) {
+      sendJson(res, 200, existing)
+      return
+    }
+    const food = FIXTURE_FOODS.find((item) => item.food_id === body.food_id)
+    const variant = food?.variants.find((item) => item.variant_id === body.variant_id)
+    if (!food || !variant) {
+      sendError(res, 404, 'not_found', '未找到该规格')
+      return
+    }
+    const choice = {
+      choice_id: nextId('choice'), client_choice_id: body.client_choice_id, food_id: food.food_id,
+      variant_id: variant.variant_id, created_at: nowIso(), food_name: food.food_name,
+      restaurant_name: food.restaurant_name, variant_name: variant.name,
+    }
+    account.choices.push(choice)
+    sendJson(res, 201, choice)
+    return
+  }
+  const choiceMatch = /^\/api\/v1\/me\/meal-choices\/([^/]+)$/.exec(path)
+  if (choiceMatch) {
+    const choiceId = decodeURIComponent(choiceMatch[1])
+    const index = account.choices.findIndex((item) => item.choice_id === choiceId)
+    if (index < 0) {
+      sendError(res, 404, 'not_found', '未找到该选择')
+      return
+    }
+    if (req.method === 'GET') {
+      sendJson(res, 200, account.choices[index])
+      return
+    }
+    if (req.method === 'DELETE') {
+      account.choices.splice(index, 1)
+      res.writeHead(204)
+      res.end()
+      return
+    }
+  }
 
   if (path === '/api/v1/me/profile' && req.method === 'GET') {
     sendJson(res, 200, account.profile)

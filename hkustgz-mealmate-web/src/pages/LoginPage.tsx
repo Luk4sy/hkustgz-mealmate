@@ -5,6 +5,7 @@ import type { HttpClient } from '../services/http.ts'
 import { checkHealth } from '../services/health.ts'
 import type { AuthSession } from '../features/localState.ts'
 import { describeError } from '../features/errors.ts'
+import { BrandMark, Icon } from '../components/Icon.tsx'
 
 interface LoginPageProps {
   api: Api
@@ -62,14 +63,31 @@ export function LoginPage({ api, http, onAuthenticated, notice }: LoginPageProps
 
   return (
     <div className="login">
+      <div className="login-card">
       <section className="login-intro" aria-labelledby="login-title">
-        <p className="brand-name">MealMate</p>
-        <h1 id="login-title" className="login-title">今天在港科广，<br />吃哪一道？</h1>
-        <p className="lead">说出时段和预算，从校园真实菜单里挑几道给你：菜名、价格、在哪，一眼看清。</p>
+        <div>
+          <div className="brand">
+            <BrandMark size={40} />
+            <div className="brand-text">
+              <span className="brand-name">MealMate</span>
+              <span className="brand-sub">港科广 · AI 用餐助手</span>
+            </div>
+          </div>
+          <h1 id="login-title" className="login-title">今天在港科广，<br />吃哪一道？</h1>
+          <p className="lead">像跟朋友商量一样说出时段、预算和口味。MealMate 会查校园真实菜单，挑几道给你：菜名、价格、在哪，一眼看清；还能接着追问。</p>
+        </div>
+        <ul className="login-points">
+          <li><Icon name="store" size={18} /> 只推荐真实收录的校园菜品与价格</li>
+          <li><Icon name="shield" size={18} /> 忌口信息不确定时，不会当作安全</li>
+          <li><Icon name="chat" size={18} /> 多轮追问：第二道在哪、换一批、问问这道菜</li>
+        </ul>
       </section>
 
       <section className="login-panel" aria-labelledby="login-form-title">
-        <h2 id="login-form-title" className="panel-title">登录</h2>
+        <div>
+          <h2 id="login-form-title" className="panel-title">欢迎回来</h2>
+          <p className="muted small">登录后继续上次的会话；首次使用会先请你填写口味与忌口。</p>
+        </div>
         {notice ? <p className="banner" role="status">{notice}</p> : null}
         <form onSubmit={handleSubmit} className="login-form" noValidate>
           <label className="field">
@@ -113,6 +131,7 @@ export function LoginPage({ api, http, onAuthenticated, notice }: LoginPageProps
         </p>
         <p className="muted small">使用团队分配的测试账号。</p>
       </section>
+      </div>
     </div>
   )
 }

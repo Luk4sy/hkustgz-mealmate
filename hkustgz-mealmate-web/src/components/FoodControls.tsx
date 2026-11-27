@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { formatPrice } from '../features/format.ts'
 import type { ChoiceLabel } from '../features/choices.ts'
 import { useFoodActionsContext } from '../features/useFoodActions.ts'
+import { Icon } from './Icon.tsx'
 
 export function FeedbackControl({ foodId, foodName }: { foodId: string; foodName: string }): React.JSX.Element {
   const actions = useFoodActionsContext()
@@ -17,23 +18,23 @@ export function FeedbackControl({ foodId, foodName }: { foodId: string; foodName
     <div className="feedback" role="group" aria-label={`对「${foodName}」的反馈`}>
       <button
         type="button"
-        className={liked ? 'chip-button is-on liked' : 'chip-button'}
+        className={liked ? 'chip-button feedback-chip is-on liked' : 'chip-button feedback-chip'}
         aria-pressed={liked}
         disabled={saving}
         onClick={() => actions.setFeedback(foodId, liked ? null : 'liked')}
         title={liked ? '再点一次取消喜欢' : undefined}
       >
-        <span aria-hidden="true">{liked ? '♥' : '♡'}</span> 喜欢
+        <Icon name="heart" size={15} /> 喜欢
       </button>
       <button
         type="button"
-        className={disliked ? 'chip-button is-on disliked' : 'chip-button'}
+        className={disliked ? 'chip-button feedback-chip is-on disliked' : 'chip-button feedback-chip'}
         aria-pressed={disliked}
         disabled={saving}
         onClick={() => actions.setFeedback(foodId, disliked ? null : 'disliked')}
         title={disliked ? '再点一次取消不喜欢' : undefined}
       >
-        不喜欢
+        <Icon name="thumbDown" size={15} /> 不喜欢
       </button>
       {saving ? <span className="micro-status" role="status">保存中…</span> : null}
       {entry?.status === 'unconfirmed' ? (
@@ -74,7 +75,7 @@ export function ChoiceControl({ foodId, variantId, label, compact = false }: {
   } else if (confirmed) {
     body = (
       <span className="chosen" role="status">
-        <span className="chosen-mark">{confirmed.undoUnconfirmed ? '撤销待确认' : '✓ 已选这道'}</span>
+        <span className="chosen-mark">{confirmed.undoUnconfirmed ? '撤销待确认' : <><Icon name="check" size={16} /> 已选这道</>}</span>
         <button type="button" className="text-button" onClick={() => actions.undo(confirmed)}>
           {confirmed.undoUnconfirmed ? '再次撤销' : '撤销'}
         </button>

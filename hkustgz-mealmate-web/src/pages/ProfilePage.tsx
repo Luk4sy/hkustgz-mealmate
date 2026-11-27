@@ -8,6 +8,17 @@ import {
   saveProfileDraft,
 } from '../features/localState.ts'
 import { describeError } from '../features/errors.ts'
+import { BrandMark, Icon } from '../components/Icon.tsx'
+
+/** Phrasings appended to the free text; the saved value stays the user's own words. */
+const TASTE_IDEAS = ['口味清淡', '能吃辣', '喜欢米饭', '喜欢面食', '想多吃蔬菜', '少油少盐']
+
+function appendIdea(text: string, idea: string): string {
+  const body = text.trimEnd()
+  if (!body) return idea
+  if (body.includes(idea)) return text
+  return /[，,。；;、\n]$/.test(body) ? `${body}${idea}` : `${body}，${idea}`
+}
 
 interface ProfilePageProps {
   profile: Profile
@@ -135,22 +146,33 @@ export function ProfilePage({
   return (
     <div className="plain-page">
       <header className="plain-bar">
-        <span className="brand-name">MealMate</span>
-        <div className="row">
-          <button type="button" className="text-button" onClick={onOpenChat}>返回对话</button>
-          <button type="button" className="text-button quiet" onClick={onLogout}>退出 {username}</button>
+        <button type="button" className="button ghost small" onClick={onOpenChat}>
+          <Icon name="back" size={16} /> 返回对话
+        </button>
+        <div className="brand">
+          <BrandMark size={30} />
+          <span className="brand-name">MealMate</span>
         </div>
+        <button type="button" className="text-button quiet" onClick={onLogout}>退出 {username}</button>
       </header>
 
       <main className="profile">
-        <h1 className="page-title">口味与忌口</h1>
-        <p className="lead">推荐会按这两项核对。写你的原话就好；忌口判断不确定的菜，不会当作符合忌口。</p>
+        <div>
+          <p className="eyebrow">个人资料</p>
+          <h1 className="page-title">口味与忌口</h1>
+        </div>
+        <p className="lead">推荐会按这两项核对。写你的原话就好，下面的短语只是帮你快速补充。</p>
         {draftNotice ? <p className="banner" role="status">{draftNotice}</p> : null}
 
         <form className="profile-form" onSubmit={handleSubmit} noValidate>
           <section className="profile-field">
-            <label htmlFor="preferences" className="field-title">喜好</label>
-            <p className="field-help" id="preferences-help">喜欢吃什么、口味轻重、常去的餐厅。没有特别偏好也写一句。</p>
+            <div className="profile-field-head">
+              <span className="profile-field-icon" aria-hidden="true"><Icon name="leaf" /></span>
+              <div>
+                <label htmlFor="preferences" className="field-title">喜好</label>
+                <p className="field-help" id="preferences-help">喜欢吃什么、口味轻重、常去的餐厅。没有特别偏好也写一句。</p>
+              </div>
+            </div>
             <textarea
               id="preferences"
               name="preferences"
@@ -161,15 +183,33 @@ export function ProfilePage({
               aria-describedby={`preferences-help${fieldErrors.preferences ? ' preferences-error' : ''}`}
               placeholder="例如：喜欢米饭和面，口味清淡一点。"
             />
+            <div className="chip-row" role="group" aria-label="快速补充口味">
+              {TASTE_IDEAS.map((idea) => (
+                <button
+                  key={idea}
+                  type="button"
+                  className="chip-button"
+                  disabled={preferences.includes(idea)}
+                  onClick={() => setPreferences((current) => appendIdea(current, idea))}
+                >
+                  <Icon name="plus" size={14} /> {idea}
+                </button>
+              ))}
+            </div>
             <p className="field-meta">
               {fieldErrors.preferences ? <span className="field-error" id="preferences-error">{fieldErrors.preferences}</span> : <span />}
               <span className={preferenceCount > 2000 ? 'count over' : 'count'}>{preferenceCount}/2000</span>
             </p>
           </section>
 
-          <section className="profile-field">
-            <label htmlFor="restrictions" className="field-title">忌口</label>
-            <p className="field-help" id="restrictions-help">过敏、宗教或不吃的食材。没有就写「无忌口」，不要留空。</p>
+          <section className="profile-field is-safety">
+            <div className="profile-field-head">
+              <span className="profile-field-icon" aria-hidden="true"><Icon name="shield" /></span>
+              <div>
+                <label htmlFor="restrictions" className="field-title">忌口</label>
+                <p className="field-help" id="restrictions-help">过敏、宗教或不吃的食材。没有就写「无忌口」，不要留空。</p>
+              </div>
+            </div>
             <textarea
               id="restrictions"
               name="restrictions"
@@ -191,7 +231,12 @@ export function ProfilePage({
             </p>
           </section>
 
-          <div className="save-row">
+          <p className="safety-note">
+            <Icon name="shield" size={16} />
+            <span>菜品配料或过敏原信息缺失、不确定时，不会当作符合你的忌口。严重过敏请在窗口再确认一次。</span>
+          </p>
+
+          <div className="save-bar">
             <button type="submit" className="button primary" disabled={saving}>
               {saving ? '正在保存…' : '保存'}
             </button>
