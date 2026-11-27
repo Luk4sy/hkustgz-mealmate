@@ -34,7 +34,7 @@ func TestDatabaseWithMigrations(t *testing.T) {
 	}
 	defer seed.Close()
 	ctx := context.Background()
-	for _, name := range []string{"001_menu.sql", "002_users.sql", "003_profile_whitespace.sql", "004_conversations.sql", "005_turns_messages.sql", "006_food_feedback.sql", "007_meal_choice.sql", "008_meal_search.sql"} {
+	for _, name := range []string{"001_menu.sql", "002_users.sql", "003_profile_whitespace.sql", "004_conversations.sql", "005_turns_messages.sql", "006_food_feedback.sql", "007_meal_choice.sql", "008_meal_search.sql", "009_pending_meal.sql", "010_turn_card_reference.sql"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", name))
 		if err != nil {
 			t.Fatal(err)
@@ -42,7 +42,7 @@ func TestDatabaseWithMigrations(t *testing.T) {
 		if _, err = seed.Exec(string(data)); err != nil {
 			t.Fatal(err)
 		}
-		missing := map[string]string{"001_menu.sql": "app_user", "006_food_feedback.sql": "meal_choice", "007_meal_choice.sql": "meal_search"}[name]
+		missing := map[string]string{"001_menu.sql": "app_user", "006_food_feedback.sql": "meal_choice", "007_meal_choice.sql": "meal_search", "008_meal_search.sql": "pending_meal", "009_pending_meal.sql": "turn_card_reference"}[name]
 		if missing != "" {
 			if db, err := store.Open(ctx, path); err == nil {
 				db.Close()

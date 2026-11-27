@@ -31,26 +31,32 @@ type hoursSlot struct {
 
 // openingAt expects a time already converted to the campus timezone.
 func openingAt(local time.Time, hours, closedDays string) (openingState, error) {
+	state, _, err := openingWindow(local, hours, closedDays)
+	return state, err
+}
+
+func openingWindow(local time.Time, hours, closedDays string) (openingState, *string, error) {
 	day := int(local.Weekday())
 	if day == 0 {
 		day = 7
 	}
 	var closed []int
 	if err := json.Unmarshal([]byte(closedDays), &closed); err != nil {
-		return hoursUnknown, err
+		return hoursUnknown, nil, err
 	}
 	if slices.Contains(closed, day) {
-		return closedNow, nil
+		return closedNow, nil, nil
 	}
 	var slots []hoursSlot
 	if err := json.Unmarshal([]byte(hours), &slots); err != nil {
-		return hoursUnknown, err
+		return hoursUnknown, nil, err
 	}
 	state := closedNow
 	if len(slots) == 0 {
-		return hoursUnknown, nil
+		return hoursUnknown, nil, nil
 	}
 	minute := local.Hour()*60 + local.Minute()
+	var ranges []HoursRange
 	for _, slot := range slots {
 		if len(slot.Days) == 0 {
 			state = hoursUnknown
@@ -59,15 +65,31 @@ func openingAt(local time.Time, hours, closedDays string) (openingState, error) 
 		if !slices.Contains(slot.Days, day) {
 			continue
 		}
-		if slot.Status != "parsed" || slot.Start == nil || slot.End == nil || *slot.Start < 0 || *slot.End > 1440 || *slot.Start >= *slot.End {
+		if !slot.validRange() {
 			state = hoursUnknown
 			continue
 		}
-		if *slot.Start <= minute && minute < *slot.End {
-			return openNow, nil
+		ranges = append(ranges, HoursRange{*slot.Start, *slot.End})
+	}
+	slices.SortFunc(ranges, func(a, b HoursRange) int { return a.Start - b.Start })
+	end := minute
+	for _, r := range ranges {
+		if r.Start > end {
+			break
+		}
+		if r.End > end {
+			end = r.End
 		}
 	}
-	return state, nil
+	if end > minute {
+		var closeTime *string
+		if state != hoursUnknown {
+			v := fmt.Sprintf("%02d:%02d", end/60, end%60)
+			closeTime = &v
+		}
+		return openNow, closeTime, nil
+	}
+	return state, nil, nil
 }
 
 // SearchOpenWithinBudget returns menu candidates with only qualifying variants.
@@ -79,7 +101,7 @@ func SearchOpenWithinBudget(ctx context.Context, db *sql.DB, keyword string, at 
 // SearchOpen applies opening hours and an optional maximum. A nil maximum
 // admits active variants with unknown prices; zero is an actual budget.
 func SearchOpen(ctx context.Context, db *sql.DB, keyword string, at time.Time, budgetYuan *float64) ([]Detail, error) {
-	return searchOpen(ctx, db, keyword, at, budgetYuan, "")
+	return searchOpen(ctx, db, keyword, at, budgetYuan, "", nil, nil)
 }
 
 type CandidateStatus string
@@ -93,6 +115,9 @@ const (
 type PersonalCandidates struct {
 	Status           CandidateStatus
 	Items            []Detail
+	Closed           []Detail
+	UnknownHours     []Detail
+	UnknownPrices    []Detail
 	PreferencesText  string
 	RestrictionsText string
 }
@@ -101,6 +126,21 @@ type PersonalCandidates struct {
 // Until verified per-food judgments are available, a stated restriction leaves
 // no publishable candidates. Keep the original text for checks or clarification.
 func SearchOpenForUser(ctx context.Context, db *sql.DB, owner, keyword string, at time.Time, budgetYuan *float64) (PersonalCandidates, error) {
+	return personalSearch(ctx, db, owner, keyword, at, budgetYuan, false, false)
+}
+
+// SearchForDialogue includes separately labelled closed venues and allows a first
+// meal before profile setup. Feedback and existing restrictions still apply.
+func SearchForDialogue(ctx context.Context, db *sql.DB, owner, keyword string, at time.Time, budgetYuan *float64) (PersonalCandidates, error) {
+	return personalSearch(ctx, db, owner, keyword, at, budgetYuan, true, false)
+}
+
+// SearchForPhase1 also describes unresolved facts that may affect an empty result.
+func SearchForPhase1(ctx context.Context, db *sql.DB, owner, keyword string, at time.Time, budgetYuan *float64) (PersonalCandidates, error) {
+	return personalSearch(ctx, db, owner, keyword, at, budgetYuan, true, true)
+}
+
+func personalSearch(ctx context.Context, db *sql.DB, owner, keyword string, at time.Time, budgetYuan *float64, dialogue, collectEvidence bool) (PersonalCandidates, error) {
 	if strings.TrimSpace(owner) == "" {
 		return PersonalCandidates{}, fmt.Errorf("menu candidate search requires a user ID")
 	}
@@ -110,10 +150,21 @@ func SearchOpenForUser(ctx context.Context, db *sql.DB, owner, keyword string, a
 	}
 	defer tx.Rollback()
 	result, err := ReadCandidateProfile(ctx, tx, owner)
+	if dialogue && result.Status == ProfileRequired {
+		result.Status = CandidatesReady
+	}
 	if err != nil || result.Status != CandidatesReady {
 		return result, err
 	}
-	result.Items, err = searchOpen(ctx, tx, keyword, at, budgetYuan, owner)
+	var closed *[]Detail
+	if dialogue {
+		closed = &result.Closed
+	}
+	var evidence *PersonalCandidates
+	if collectEvidence {
+		evidence = &result
+	}
+	result.Items, err = searchOpen(ctx, tx, keyword, at, budgetYuan, owner, closed, evidence)
 	if err != nil {
 		return PersonalCandidates{}, err
 	}
@@ -129,7 +180,11 @@ func ReadCandidateProfile(ctx context.Context, db interface {
 		return PersonalCandidates{}, err
 	}
 	result := PersonalCandidates{Items: []Detail{}, Status: ProfileRequired}
-	if !profile.Complete || profile.Restrictions == nil || strings.TrimSpace(*profile.Restrictions) == "" {
+	if !profile.Complete {
+		return result, nil
+	}
+	if profile.Restrictions == nil || profile.Preferences == nil {
+		result.Status = RestrictionCheckRequired
 		return result, nil
 	}
 	result.PreferencesText = *profile.Preferences
@@ -146,10 +201,10 @@ type menuReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func searchOpen(ctx context.Context, db menuReader, keyword string, at time.Time, budgetYuan *float64, owner string) ([]Detail, error) {
+func searchOpen(ctx context.Context, db menuReader, keyword string, at time.Time, budgetYuan *float64, owner string, closed *[]Detail, evidence *PersonalCandidates) ([]Detail, error) {
 	var maxFen *int64
 	if budgetYuan != nil {
-		cents, err := fen(*budgetYuan)
+		cents, err := PriceFen(*budgetYuan)
 		if err != nil {
 			return nil, err
 		}
@@ -200,15 +255,32 @@ func searchOpen(ctx context.Context, db menuReader, keyword string, at time.Time
 			}
 			states[d.RestaurantID] = state
 		}
-		if state != openNow {
+		if state != openNow && !(closed != nil && state == closedNow) && !(evidence != nil && state == hoursUnknown) {
 			continue
+		}
+		if evidence != nil && maxFen != nil && state != closedNow {
+			active, err := d.matchingVariants(nil)
+			if err != nil {
+				return nil, err
+			}
+			unknown := d
+			unknown.Variants = slices.DeleteFunc(active, func(v Variant) bool { return v.PriceYuan != nil })
+			if len(unknown.Variants) != 0 {
+				evidence.UnknownPrices = append(evidence.UnknownPrices, unknown)
+			}
 		}
 		d.Variants, err = d.matchingVariants(maxFen)
 		if err != nil {
 			return nil, err
 		}
 		if len(d.Variants) > 0 {
-			results = append(results, d)
+			if state == hoursUnknown {
+				evidence.UnknownHours = append(evidence.UnknownHours, d)
+			} else if state == closedNow {
+				*closed = append(*closed, d)
+			} else {
+				results = append(results, d)
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -234,6 +306,6 @@ func ParseBudgetYuan(s string) (float64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	roundtrip, err := fen(yuan)
+	roundtrip, err := PriceFen(yuan)
 	return yuan, err == nil && roundtrip == cents
 }

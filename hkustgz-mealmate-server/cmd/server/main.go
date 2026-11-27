@@ -47,7 +47,11 @@ func run() error {
 		if key == "" || name == "" {
 			return errors.New("deepseek mode requires DEEPSEEK_API_KEY and MEALMATE_MODEL")
 		}
-		execute = agent.NewDeepSeekMenu(db, key, name)
+		thinking := strings.TrimSpace(os.Getenv("MEALMATE_THINKING"))
+		if thinking != "" && thinking != "disabled" && thinking != "enabled" {
+			return errors.New("MEALMATE_THINKING must be enabled or disabled")
+		}
+		execute = agent.NewDeepSeekDialogue(db, key, name, thinking == "enabled")
 	default:
 		return errors.New("MEALMATE_AGENT_MODE must be demo, menu or deepseek")
 	}

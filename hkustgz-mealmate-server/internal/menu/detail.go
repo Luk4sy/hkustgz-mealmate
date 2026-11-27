@@ -13,7 +13,14 @@ import (
 	"strings"
 )
 
+// Addon is a recorded surcharge applicable only to its containing variant.
+type Addon struct {
+	Name    string            `json:"name"`
+	Price   *float64          `json:"price_yuan"`
+	Sources []json.RawMessage `json:"sources,omitempty"`
+}
 type Variant struct {
+	Addons    []Addon           `json:"addons,omitempty"`
 	Sources   []json.RawMessage `json:"sources,omitempty"`
 	ID        string            `json:"variant_id"`
 	Name      *string           `json:"name"`
@@ -75,8 +82,8 @@ func scanDetail(row interface{ Scan(...any) error }) (Detail, error) {
 	return d, nil
 }
 
-// fen converts the shortest round-trip decimal representation without binary multiplication.
-func fen(yuan float64) (int64, error) {
+// PriceFen converts the shortest round-trip decimal representation without binary multiplication.
+func PriceFen(yuan float64) (int64, error) {
 	if yuan < 0 || math.IsNaN(yuan) || math.IsInf(yuan, 0) {
 		return 0, fmt.Errorf("invalid yuan amount: %v", yuan)
 	}
@@ -93,7 +100,7 @@ func fen(yuan float64) (int64, error) {
 // VariantsWithinBudget checks listing status and price only. Opening hours and
 // dietary restrictions must be checked before publishing a recommendation.
 func (d Detail) VariantsWithinBudget(yuan float64) ([]Variant, error) {
-	budget, err := fen(yuan)
+	budget, err := PriceFen(yuan)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +122,7 @@ func (d Detail) matchingVariants(maxFen *int64) ([]Variant, error) {
 			}
 			continue
 		}
-		price, err := fen(*v.PriceYuan)
+		price, err := PriceFen(*v.PriceYuan)
 		if err != nil {
 			return nil, fmt.Errorf("variant %s: %w", v.ID, err)
 		}

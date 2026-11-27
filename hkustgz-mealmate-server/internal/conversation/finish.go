@@ -38,6 +38,13 @@ func CompleteWithMealSearch(ctx context.Context, db *sql.DB, id string, result j
 	if err != nil {
 		return err
 	}
+	if change.choice != nil {
+		text, err := change.choice.save(ctx, tx, conversationID, id, *reply.Text)
+		if err != nil {
+			return err
+		}
+		reply.Text = &text
+	}
 	err = tx.QueryRowContext(ctx, `UPDATE message SET text=? WHERE request_id=? AND role='assistant' RETURNING id`, *reply.Text, id).Scan(&updated)
 	if err != nil {
 		return err
@@ -46,6 +53,14 @@ func CompleteWithMealSearch(ctx context.Context, db *sql.DB, id string, result j
 		return err
 	}
 	return tx.Commit()
+}
+
+// StatusByRequestID is used by the worker to resolve an uncertain commit
+// using its own server-issued request ID.
+func StatusByRequestID(ctx context.Context, db *sql.DB, id string) (string, error) {
+	var status string
+	err := db.QueryRowContext(ctx, `SELECT status FROM conversation_turn WHERE request_id=?`, id).Scan(&status)
+	return status, err
 }
 
 type Failure struct {

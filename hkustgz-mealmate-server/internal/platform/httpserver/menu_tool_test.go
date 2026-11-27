@@ -50,7 +50,7 @@ func TestMenuToolChat(t *testing.T) {
 		{"unsure whether allergic", "中午想吃面，最多十五块，我不确定自己是否花生过敏", "clarification", []string{strings.TrimSuffix(exact, "}") + `,"exclusions":["我不确定自己是否花生过敏"]}`}},
 		{"unsure omitted", "中午想吃面，最多十五块，我不确定自己是否花生过敏", "clarification", []string{exact}},
 		{"unsure rewritten", "中午想吃面，最多十五块，我不确定自己是否花生过敏", "clarification", []string{strings.TrimSuffix(exact, "}") + `,"exclusions":["我对花生过敏"]}`}},
-		{"future", "明天中午想来碗面", "clarification", nil},
+		{"future", "明天中午想来碗面", "clarification", []string{`{"meal":"lunch","keyword":"面"}`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			db := seedAccountsDB(t, filepath.Join(t.TempDir(), "test.db"))
@@ -84,20 +84,32 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 					return
 				}
 				n := int(calls.Add(1))
-				if n == 1 && (len(req.Tools) != 1 || req.Tools[0].Function.Name != "search_menu" || !strings.Contains(req.Messages[len(req.Messages)-1].Content, tt.text)) {
-					t.Error("expected original request and menu tool")
-				}
-				if n == 1 && len(req.Tools) == 1 {
-					properties := req.Tools[0].Function.Parameters.Properties
-					for field, typ := range map[string]string{"meal": "string", "keyword": "string", "max_budget_yuan": "string", "exclusions": "array"} {
-						if properties[field].Type != typ {
-							t.Errorf("tool schema for %s: want %s, got %s", field, typ, properties[field].Type)
+				if n == 1 {
+					if !strings.Contains(req.Messages[len(req.Messages)-1].Content, tt.text) {
+						t.Error("model did not receive the original utterance")
+					}
+					var search, facts bool
+					for _, tool := range req.Tools {
+						switch tool.Function.Name {
+						case "lookup_fact":
+							facts = true
+						case "search_menu":
+							search = true
+							for field, typ := range map[string]string{"meal": "string", "keyword": "string", "max_budget_yuan": "string", "exclusions": "array"} {
+								if got := tool.Function.Parameters.Properties[field].Type; got != typ {
+									t.Errorf("tool schema for %s: want %s, got %s", field, typ, got)
+								}
+							}
 						}
+					}
+					if !search || !facts {
+						t.Error("both search_menu and lookup_fact must be offered to the dialogue model")
 					}
 				}
 				// The spoken case continues in the same conversation after a price change.
 				nextBatch := testBatch && n > 2
-				if n > 1 && !(nextBatch && n == 3) {
+				allergyBatch := tt.name == "complete allergy" && n == 2
+				if n > 1 && !(nextBatch && n == 3) && !allergyBatch {
 					msg := req.Messages[len(req.Messages)-1]
 					var opts []struct {
 						ID    string  `json:"variant_id"`
@@ -112,9 +124,11 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 					}
 				}
 				w.Header().Set("Content-Type", "application/json")
-				if n <= len(tt.args) || nextBatch && n == 3 {
+				if n <= len(tt.args) || nextBatch && n == 3 || allergyBatch {
 					args := nextArgs
-					if !nextBatch {
+					if allergyBatch {
+						args = "{}"
+					} else if !nextBatch {
 						args = tt.args[n-1]
 					}
 					arg, _ := json.Marshal(args)
@@ -222,7 +236,7 @@ INSERT INTO food(id,code,name,restaurant_id,variants_json,source_csv_row,workboo
 				if testBatch && (out.Kind != "recommendation" || len(out.Cards) != 1 || out.Cards[0].ID != "over" || calls.Load() != 4) {
 					t.Fatal(w.Body)
 				}
-				if tt.name == "complete allergy" && (out.Kind != "no_results" || !strings.Contains(out.Text, "我对花生过敏") || len(out.Cards) != 0 || calls.Load() != doneCalls) {
+				if tt.name == "complete allergy" && (out.Kind != "no_results" || !strings.Contains(out.Text, "我对花生过敏") || len(out.Cards) != 0 || calls.Load() != doneCalls+1) {
 					t.Fatal(w.Body)
 				}
 			}

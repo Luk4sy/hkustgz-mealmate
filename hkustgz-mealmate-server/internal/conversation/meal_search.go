@@ -9,13 +9,25 @@ import (
 )
 
 // MealSearch contains server-verified criteria and dishes from committed cards.
+type ServingPlan struct {
+	Mode      string   `json:"mode"`
+	Count     int      `json:"count,omitempty"`
+	SameStore bool     `json:"same_store,omitempty"`
+	Foods     []string `json:"foods,omitempty"`
+}
 type MealSearch struct {
-	At         time.Time       `json:"at"`
-	Meal       string          `json:"meal"`
-	Keyword    string          `json:"keyword"`
-	Budget     *float64        `json:"budget_yuan"`
-	Exclusions []string        `json:"exclusions"`
-	Seen       map[string]bool `json:"seen_food_ids"`
+	Preference          string            `json:"preference,omitempty"`
+	Plan                *ServingPlan      `json:"serving_plan,omitempty"`
+	FocusDish           string            `json:"focus_dish,omitempty"`
+	FocusRestaurant     string            `json:"focus_restaurant_id,omitempty"`
+	ExcludedRestaurants []string          `json:"excluded_restaurant_ids,omitempty"`
+	At                  time.Time         `json:"at"`
+	Meal                string            `json:"meal"`
+	Keyword             string            `json:"keyword"`
+	Budget              *float64          `json:"budget_yuan"`
+	Exclusions          []string          `json:"exclusions"`
+	Origins             map[string]string `json:"source_requests,omitempty"`
+	Seen                map[string]bool   `json:"seen_food_ids"`
 }
 
 func ReadMealSearch(ctx context.Context, db *sql.DB, owner, conversationID string) (*MealSearch, error) {
@@ -40,8 +52,11 @@ func ReadMealSearch(ctx context.Context, db *sql.DB, owner, conversationID strin
 
 // The zero value leaves the search alone. Set(nil) ends it.
 type MealSearchChange struct {
-	changed bool
-	state   *MealSearch
+	choice         *chosenServing
+	changed        bool
+	state          *MealSearch
+	pendingChanged bool
+	pending        *PendingMeal
 }
 
 func (m *MealSearchChange) Set(state *MealSearch) {
@@ -51,6 +66,11 @@ func (m *MealSearchChange) Set(state *MealSearch) {
 }
 
 func (m MealSearchChange) apply(ctx context.Context, tx *sql.Tx, id string) error {
+	if m.pendingChanged {
+		if err := writePendingMeal(ctx, tx, id, m.pending); err != nil {
+			return err
+		}
+	}
 	if !m.changed {
 		return nil
 	}

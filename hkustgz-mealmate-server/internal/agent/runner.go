@@ -21,6 +21,8 @@ const (
 )
 
 type Request struct {
+	Budget           *TurnBudget
+	CardRef          *conversation.CardRef
 	MealSearchChange *conversation.MealSearchChange
 	// Emit is synchronous, called in order by the runner before it returns.
 	Emit                                    func(Update)

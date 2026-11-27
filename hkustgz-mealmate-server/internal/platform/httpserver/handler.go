@@ -31,6 +31,7 @@ func NewHandlerWithRunner(db *sql.DB, run agent.Runner) *Handler {
 	})
 	mux.HandleFunc("GET /api/v1/foods", foodSearch(db))
 	mux.HandleFunc("GET /api/v1/foods/{id}", foodDetail(db))
+	mux.HandleFunc("GET /api/v1/restaurants/{id}/menu", restaurantMenu(db))
 	turns := newTurnExecutor(db, run)
 	a := &accounts{db: db, turns: turns}
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)

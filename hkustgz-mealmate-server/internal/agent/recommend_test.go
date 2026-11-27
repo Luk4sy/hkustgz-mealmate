@@ -137,7 +137,7 @@ func TestFrameworkToolLoop(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch calls.Add(1) {
 		case 1:
-			if len(req.Tools) != 1 {
+			if len(req.Tools) != 2 {
 				t.Error("missing menu tool")
 			}
 			_, _ = w.Write([]byte(`{"id":"one","object":"chat.completion","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"call_menu","type":"function","function":{"name":"search_menu","arguments":"{}"}}]}}]}`))
@@ -160,8 +160,12 @@ func TestFrameworkToolLoop(t *testing.T) {
 	defer provider.Close()
 	m := openai.New("test", openai.WithAPIKey("local-test"), openai.WithBaseURL(provider.URL))
 	var chunks strings.Builder
-	run := recommendation(foodDB(t), friday, true, modelSelector(m))
-	raw, err := run(t.Context(), Request{UserID: "a", Text: "午饭15元以内吃什么", Emit: func(u Update) {
+	db := foodDB(t)
+	if _, err := db.Exec("INSERT INTO conversation VALUES('chat','a','now','now')"); err != nil {
+		t.Fatal(err)
+	}
+	run := NewDialogue(db, friday, m)
+	raw, err := run(t.Context(), Request{UserID: "a", ConversationID: "chat", Text: "午饭15元以内吃什么", Emit: func(u Update) {
 		if u.Name == TextDelta {
 			chunks.WriteString(u.Text)
 		}

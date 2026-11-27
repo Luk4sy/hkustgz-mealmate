@@ -40,3 +40,23 @@ func foodResponse(detail menu.Detail) map[string]any {
 		"currency": "CNY", "variants": variants, "tags": detail.Tags, "sources": sources,
 	}
 }
+
+func restaurantMenu(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		items, err := menu.RestaurantMenu(r.Context(), db, r.PathValue("id"))
+		if errors.Is(err, sql.ErrNoRows) {
+			writeAPIError(w, 404, "restaurant_not_found", "未找到餐厅")
+			return
+		}
+		if err != nil {
+			writeAPIError(w, 503, "menu_unavailable", "暂时无法读取菜单")
+			return
+		}
+		result := make([]map[string]any, 0, len(items))
+		for _, item := range items {
+			result = append(result, foodResponse(item))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"restaurant_id": r.PathValue("id"), "items": result})
+	}
+}

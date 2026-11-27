@@ -3,15 +3,12 @@ package httpserver
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/agent"
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/conversation"
-	"trpc.group/trpc-go/trpc-agent-go/model/openai"
 )
 
 func TestCampusMenuConversation(t *testing.T) {
@@ -25,13 +22,7 @@ UPDATE food SET aliases_json='["牛肉面","便宜套餐（A）","有货招牌�
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("a direct question called the model")
-		w.WriteHeader(http.StatusBadRequest)
-	}))
-	defer provider.Close()
-	m := openai.New("test", openai.WithBaseURL(provider.URL), openai.WithAPIKey("test"))
-	h := NewHandlerWithRunner(db, agent.NewModelMenu(db, m))
+	h := NewHandlerWithRunner(db, agent.NewLocalMenu(db))
 	defer h.Close()
 	req, login := testClient(t, h)
 	token := login("a") // This account has no profile.

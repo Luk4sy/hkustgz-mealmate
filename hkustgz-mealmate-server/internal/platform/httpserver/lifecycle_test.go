@@ -282,3 +282,187 @@ func TestRunnerPanicIsStored(t *testing.T) {
 		t.Fatal(w.Body, saved.Body)
 	}
 }
+
+// Hold the runner after delivering its first delta. Changing the add-on while
+// the browser can already read the location proves the second read is live.
+func TestVerifiedFactStream(t *testing.T) {
+	for _, fault := range []bool{false, true} {
+		name := "updated price"
+		if fault {
+			name = "second lookup fails"
+		}
+		t.Run(name, func(t *testing.T) {
+			d := followupMenu(t)
+			release := make(chan struct{})
+			resume := sync.OnceFunc(func() { close(release) })
+			run := agent.NewDialogue(d.db, d.clock, d.model)
+			h := NewHandlerWithRunner(d.db, func(ctx context.Context, in agent.Request) (json.RawMessage, error) {
+				publish := in.Emit
+				in.Emit = func(u agent.Update) {
+					publish(u)
+					if u.Name == agent.TextDelta {
+						select {
+						case <-release:
+						case <-ctx.Done():
+						}
+					}
+				}
+				return run(ctx, in)
+			})
+			defer h.Close()
+			srv := httptest.NewServer(h)
+			defer srv.Close()
+			defer resume()
+			request, login := testClient(t, h)
+			token := login("a")
+			path := "conversations/" + d.conv
+			const body = `{"client_message_id":"two-facts","text":"第一家在哪？第二个加蛋多少钱？"}`
+			d.model.replies <- askTool("lookup_fact", `{"kind":"snapshot","positions":[1,2]}`)
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, "POST", srv.URL+"/api/v1/"+path+"/messages", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			scanner := bufio.NewScanner(resp.Body)
+			var event, preview, terminal, done string
+			var failed bool
+			var count int
+			for scanner.Scan() {
+				line := scanner.Text()
+				if e, ok := strings.CutPrefix(line, "event: "); ok {
+					event = e
+					continue
+				}
+				data, ok := strings.CutPrefix(line, "data: ")
+				if !ok {
+					continue
+				}
+				switch event {
+				case "text_delta", "result":
+					var part struct{ Text string }
+					if err := json.Unmarshal([]byte(data), &part); err != nil {
+						t.Fatal(err)
+					}
+					if event == "result" {
+						terminal = part.Text
+						continue
+					}
+					count++
+					preview += part.Text
+					if count == 1 {
+						if !strings.Contains(part.Text, "学生活动中心二层") || strings.Contains(part.Text, "加蛋") {
+							t.Fatalf("first live delta = %q", part.Text)
+						}
+						if fault {
+							d.sql("ALTER TABLE food RENAME TO temporarily_missing_food")
+						} else {
+							d.sql("UPDATE food SET variants_json=json_remove(variants_json,'$[0].addons') WHERE id='r4'")
+						}
+						resume()
+					}
+				case "error":
+					failed = true
+				case "done":
+					done = data
+				}
+			}
+			if err := scanner.Err(); err != nil {
+				t.Fatal(err)
+			}
+			replay := request("POST", path+"/messages", token, body)
+			lookup := request("GET", path+"/requests/two-facts", token, "")
+			if replay.Code != 200 || replay.Body.String() != lookup.Body.String() {
+				t.Fatal(replay.Body, lookup.Body)
+			}
+			var saved conversation.Turn
+			if err := json.Unmarshal(lookup.Body.Bytes(), &saved); err != nil {
+				t.Fatal(err)
+			}
+			history := request("GET", path+"/messages", token, "")
+			var page conversation.HistoryPage
+			if history.Code != 200 || json.Unmarshal(history.Body.Bytes(), &page) != nil {
+				t.Fatal(history.Body)
+			}
+			var found bool
+			for _, msg := range page.Items {
+				if msg.ID != saved.AssistantMessage {
+					continue
+				}
+				found = true
+				if msg.Status != saved.Status || string(msg.Result) != string(saved.Result) || (!fault && msg.Text != preview) || (fault && strings.Contains(msg.Text, preview)) {
+					t.Fatal(msg)
+				}
+			}
+			if !found {
+				t.Fatal("assistant message missing from history")
+			}
+
+			if fault {
+				if count != 1 || !failed || terminal != "" || !strings.Contains(done, "failed") || saved.Status != "failed" || string(saved.Result) != "null" && len(saved.Result) > 0 {
+					t.Fatal(count, done, saved)
+				}
+			} else {
+				var result struct{ Text string }
+				if json.Unmarshal(saved.Result, &result) != nil || count != 2 || failed || !strings.Contains(done, "completed") || !strings.Contains(preview, "未记录") || preview != terminal || preview != result.Text {
+					t.Fatal(count, preview, terminal, done)
+				}
+			}
+		})
+	}
+}
+
+// Do not drain the preview channel until after the turn commits.
+func TestSlowSubscriberStillCommits(t *testing.T) {
+	db := seedAccountsDB(t, filepath.Join(t.TempDir(), "slow.db"))
+	c, err := conversation.Create(t.Context(), db, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := newTurnExecutor(db, func(ctx context.Context, in agent.Request) (json.RawMessage, error) {
+		for range 200 {
+			in.Emit(agent.Update{Name: agent.Progress, Text: "正在核对"})
+		}
+		return agent.FixedReply(ctx, in)
+	})
+	defer turns.close()
+	_, updates, err := turns.submit(t.Context(), "a", c.ID, "slow", "午餐")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	for {
+		saved, err := conversation.LookupTurn(ctx, db, "a", c.ID, "slow")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.Status == "completed" {
+			if !strings.Contains(string(saved.Result), "你的消息已保存") {
+				t.Fatal(saved)
+			}
+			break
+		}
+		if saved.Status != "pending" {
+			t.Fatal(saved)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("slow subscriber blocked terminal write")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	count := 0
+	for range updates {
+		count++
+	}
+	if count == 0 || count >= 200 {
+		t.Fatalf("expected truncated preview, got %d events", count)
+	}
+}

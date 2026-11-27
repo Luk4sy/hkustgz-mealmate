@@ -24,7 +24,9 @@ func (t *mealTurn) prepare(ctx context.Context, command string, allowSpeech bool
 			return &menuOutcome{"clarification", "这餐想吃什么、什么时段吃、预算多少？请重新告诉我。"}
 		}
 		t.fixed, t.nextBatch = true, true
+		t.preference = state.Preference
 		t.criteria = criteria{at: state.At, meal: state.Meal, keyword: state.Keyword, budget: state.Budget}
+		t.excludedRestaurants = state.ExcludedRestaurants
 		t.exclusions, t.seen = state.Exclusions, state.Seen
 		return nil
 	}
@@ -86,7 +88,7 @@ func isDatedMealRequest(text string, now time.Time) bool {
 }
 
 func (t *mealTurn) saveSearch(cards []card) {
-	if (!t.fixed && !t.bound) || (t.nextBatch && len(cards) == 0) {
+	if (!t.fixed && !t.bound) || (t.nextBatch && !t.resumed && !t.allowRelated && len(cards) == 0) {
 		return
 	}
 	if t.seen == nil {
@@ -96,12 +98,15 @@ func (t *mealTurn) saveSearch(cards []card) {
 		t.seen[c.FoodID] = true
 	}
 	c := t.criteria
-	t.in.MealSearchChange.Set(&conversation.MealSearch{At: c.at, Meal: c.meal, Keyword: c.keyword, Budget: c.budget, Exclusions: t.exclusions, Seen: t.seen})
+	t.in.MealSearchChange.Set(&conversation.MealSearch{Preference: t.preference, Plan: t.plan, ExcludedRestaurants: t.excludedRestaurants, At: c.at, Meal: c.meal, Keyword: c.keyword, Budget: c.budget, Exclusions: t.exclusions, Seen: t.seen})
 }
 
 func (t *mealTurn) emptyMessage() string {
 	if t.nextBatch {
 		return "按这次的条件，暂时没有其他符合的菜了。"
+	}
+	if t.dialogue && t.criteria.keyword != "" {
+		return "目前收录的菜单里，没有找到这个时段符合条件的“" + t.criteria.keyword + "”。"
 	}
 	return "这个时段没有找到符合条件的菜品。"
 }

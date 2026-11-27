@@ -9,13 +9,13 @@ import (
 
 func TestBudgetInFen(t *testing.T) {
 	for yuan, want := range map[float64]int64{0: 0, 0.29: 29, 3.50: 350, 16.80: 1680, 3.20: 320, 20: 2000} {
-		got, err := fen(yuan)
+		got, err := PriceFen(yuan)
 		if err != nil || got != want {
-			t.Fatalf("fen(%v) = %d, %v", yuan, got, err)
+			t.Fatalf("PriceFen(%v) = %d, %v", yuan, got, err)
 		}
 	}
 	for _, invalid := range []float64{-1, 3.501, math.NaN(), math.Inf(1), 1e20} {
-		if _, err := fen(invalid); err == nil {
+		if _, err := PriceFen(invalid); err == nil {
 			t.Errorf("accepted %v", invalid)
 		}
 	}

@@ -14,8 +14,9 @@ import (
 // These are the only fields the model controls. Identity and stored restrictions
 // come from the authenticated request, never from a tool argument.
 type menuArgs struct {
+	Preference string   `json:"preference,omitempty" jsonschema:"description=本餐明确的肉类偏好用肉，未提及可省略"`
 	Meal       *string  `json:"meal,omitempty" jsonschema:"description=用餐时段 breakfast/lunch/dinner"`
-	Keyword    *string  `json:"keyword,omitempty" jsonschema:"description=饭或面，仅在原话明确时填写"`
+	Keyword    *string  `json:"keyword,omitempty" jsonschema:"description=饭、面或烧烤，仅在原话明确时填写"`
 	Budget     *string  `json:"max_budget_yuan,omitempty" jsonschema:"description=明确的预算上限（十进制元字符串）"`
 	Exclusions []string `json:"exclusions,omitempty" jsonschema:"description=逐项复制完整忌口短句，每项一次，保留否定词和过敏表述"`
 }
@@ -44,6 +45,8 @@ func mealName(s string) string {
 
 func foodWord(s string) string {
 	switch s {
+	case "烧烤", "牛肉面":
+		return s
 	case "米饭", "饭":
 		return "饭"
 	case "面条", "面":
@@ -53,6 +56,10 @@ func foodWord(s string) string {
 }
 
 func (a menuArgs) criteria(now time.Time) (criteria, error) {
+	return a.queryCriteria(now, foodWord)
+}
+
+func (a menuArgs) queryCriteria(now time.Time, keyword func(string) string) (criteria, error) {
 	c := criteria{at: now}
 	if a.Meal != nil {
 		c.meal = *a.Meal
@@ -64,7 +71,7 @@ func (a menuArgs) criteria(now time.Time) (criteria, error) {
 		c.at = time.Date(t.Year(), t.Month(), t.Day(), hour, 0, 0, 0, campusTime)
 	}
 	if a.Keyword != nil {
-		c.keyword = foodWord(*a.Keyword)
+		c.keyword = keyword(*a.Keyword)
 		if c.keyword == "" {
 			return c, errors.New("invalid keyword")
 		}

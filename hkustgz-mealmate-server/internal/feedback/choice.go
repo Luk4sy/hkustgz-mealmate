@@ -44,6 +44,15 @@ func CreateChoice(ctx context.Context, db *sql.DB, owner string, in ChoiceInput)
 		return Choice{}, false, err
 	}
 	defer tx.Rollback()
+	c, created, err := CreateChoiceTx(ctx, tx, owner, in)
+	if err != nil {
+		return Choice{}, false, err
+	}
+	return c, created, tx.Commit()
+}
+
+// CreateChoiceTx participates in a caller-owned write transaction.
+func CreateChoiceTx(ctx context.Context, tx *sql.Tx, owner string, in ChoiceInput) (Choice, bool, error) {
 	c := Choice{ChoiceInput: in, ID: rand.Text(), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	result, err := tx.ExecContext(ctx, `INSERT INTO meal_choice(id,user_id,client_choice_id,food_id,variant_id,created_at)
  SELECT ?,?,?,?,?,? WHERE EXISTS (
@@ -59,7 +68,7 @@ func CreateChoice(ctx context.Context, db *sql.DB, owner string, in ChoiceInput)
 		return Choice{}, false, err
 	}
 	if count == 1 {
-		return c, true, tx.Commit()
+		return c, true, nil
 	}
 	// The original selection can outlive changes to the menu.
 	var deleted bool
