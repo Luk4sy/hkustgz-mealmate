@@ -33,7 +33,7 @@ func phase1BDateDialogue(t *testing.T, now time.Time) *phaseDialogue {
 	}{{"r1", 15}, {"r3", 15.01}, {"r4", 16}} {
 		d.sql("UPDATE food SET variants_json=json_set(variants_json,'$[0].price_yuan',?) WHERE id=?", item.price, item.id)
 	}
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 
 	// Exercise the same HTTP handlers over an ephemeral loopback port. The
 	// adapter lets the shared route/replay assertions consume the wire response.
@@ -369,6 +369,13 @@ func TestPhase1BNewMealFromFutureMeal(t *testing.T) {
 			const saved = `{"at":"2026-11-27T04:17:00Z","seen_food_ids":{},"phase_1b":{"meal_ref":"planned","version":"v1","date":"2026-11-28","meal":"lunch","keyword":"饭","restaurant_id":"r","preference":"清淡","max_budget_yuan":15,"target_count":2,"exclusions":[{"id":"avoid","term":"辣","evidence_status":"specified"}],"seen_food_ids":{"n1":true,"r1":true},"last_restaurant_ids":["r"],"excluded_restaurant_ids":["n"]}}`
 			d.sql(`INSERT INTO meal_search(conversation_id,state_json) VALUES (?,?)`, d.conv, saved)
 			const staleBase = `{"scope":"new_meal","base":{"meal_ref":"planned","version":"stale"}}`
+			const userRequest = "帮我重新开一餐"
+			authorizeNew := func(_ context.Context, req *model.Request) (model.Message, error) {
+				in, err := phase1BInput(req)
+				return phase1BCall("search_menu", "new", fmt.Sprintf(
+					`{"scope":"new_meal","base":{"meal_ref":"planned","version":"v1"},"scope_source":{"user_message_id":%q,"quote":%q}}`,
+					in.MessageID, userRequest)), err
+			}
 			var scripts []dialogueScript
 			if tc.bind {
 				scripts = append(scripts, phase1BDateSearch("old", "current_meal", false),
@@ -376,16 +383,19 @@ func TestPhase1BNewMealFromFutureMeal(t *testing.T) {
 						_, err := phase1BCheckDateReceipt(t, raw, "2026-11-28T12:00:00+08:00", "15", map[string]*float64{"r2-v": new(12.0)}, true)
 						return phase1BCall("search_menu", "stale", staleBase), err
 					}))
-				scripts = append(scripts, afterPhase1BTool("search_menu", "stale", func(raw json.RawMessage) (model.Message, error) {
-					var got phaseMenuResult
-					if json.Unmarshal(raw, &got) != nil || got.Status != "constraint_conflict" || got.Data != nil ||
-						len(got.Issues) != 1 || got.Issues[0].Code != "meal_version_conflict" {
-						return model.Message{}, fmt.Errorf("stale meal version must be rejected: %s", raw)
-					}
-					return phase1BCall("search_menu", "new", `{"scope":"new_meal","base":{"meal_ref":"planned","version":"v1"}}`), nil
-				}))
+				scripts = append(scripts, func(ctx context.Context, req *model.Request) (model.Message, error) {
+					check := afterPhase1BTool("search_menu", "stale", func(raw json.RawMessage) (model.Message, error) {
+						var got phaseMenuResult
+						if json.Unmarshal(raw, &got) != nil || got.Status != "constraint_conflict" || got.Data != nil ||
+							len(got.Issues) != 1 || got.Issues[0].Code != "meal_version_conflict" {
+							return model.Message{}, fmt.Errorf("stale meal version must be rejected: %s", raw)
+						}
+						return authorizeNew(ctx, req)
+					})
+					return check(ctx, req)
+				})
 			} else {
-				scripts = append(scripts, phase1BDateSearch("new", "new_meal", true))
+				scripts = append(scripts, authorizeNew)
 			}
 			scripts = append(scripts, afterPhase1BTool("search_menu", "new", func(raw json.RawMessage) (model.Message, error) {
 				friday := map[string]*float64{"n1-v": new(15.0), "n2-v": new(13.0), "expensive-v": new(15.01), "unknown-v": nil}
@@ -405,7 +415,7 @@ func TestPhase1BNewMealFromFutureMeal(t *testing.T) {
 				}
 				return phase1BDateFinalize(got, true), nil
 			}))
-			turn, err := d.turn("new-meal", "帮我重新开一餐", "failed", len(scripts), scripts...)
+			turn, err := d.turn("new-meal", userRequest, "failed", len(scripts), scripts...)
 			phase1BCheckDateGate(t, d, turn, err)
 			if state := d.searchState(); state == nil || state.Phase1B.Date != "2026-11-28" || state.Phase1B.Version != "v1" {
 				t.Fatalf("new meal changed state before S-T14: %+v", state)

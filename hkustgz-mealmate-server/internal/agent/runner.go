@@ -1,4 +1,4 @@
-// Package agent executes one accepted conversation turn outside its storage transaction.
+// Package agent executes one accepted conversation turn.
 package agent
 
 import (
@@ -25,12 +25,15 @@ type Request struct {
 	CardRef          *conversation.CardRef
 	UserMessageID    string
 	MealSearchChange *conversation.MealSearchChange
+	// FinalizeTurn reserves and completes this accepted turn for Phase 1B.
+	FinalizeTurn func(context.Context, conversation.TurnVerification) error
 	// Emit is synchronous, called in order by the runner before it returns.
 	Emit                                    func(Update)
 	UserID, ConversationID, RequestID, Text string
 }
 
-// Runner must respect cancellation and return the final business result.
+// Runner must respect cancellation. A runner using FinalizeTurn leaves
+// publication to the persisted result instead of returning a second payload.
 type Runner func(context.Context, Request) (json.RawMessage, error)
 
 func FixedReply(_ context.Context, in Request) (json.RawMessage, error) {

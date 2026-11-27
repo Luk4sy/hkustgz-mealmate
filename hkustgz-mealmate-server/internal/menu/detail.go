@@ -42,7 +42,9 @@ type Detail struct {
 var detailQuery string
 
 // ReadDetail returns stored facts even for inactive items. A missing ID returns sql.ErrNoRows.
-func ReadDetail(ctx context.Context, db *sql.DB, id string) (Detail, error) {
+func ReadDetail(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, id string) (Detail, error) {
 	if err := ctx.Err(); err != nil {
 		return Detail{}, err
 	}

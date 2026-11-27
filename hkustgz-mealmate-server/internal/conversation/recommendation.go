@@ -30,11 +30,19 @@ func LatestRecommendation(ctx context.Context, db *sql.DB, owner, conversationID
 // LatestDisplayedMenu returns the latest visible set of cards for a deictic
 // comparison. A later factual text reply does not replace the displayed set.
 func LatestDisplayedMenu(ctx context.Context, db *sql.DB, owner, id string) (json.RawMessage, error) {
+	_, raw, err := LatestDisplayedMenuSource(ctx, db, owner, id)
+	return raw, err
+}
+
+// LatestDisplayedMenuSource includes the message ID so historical evidence can
+// be reread by its exact authorized source at finalization.
+func LatestDisplayedMenuSource(ctx context.Context, db reader, owner, id string) (string, json.RawMessage, error) {
+	var messageID string
 	var raw string
-	err := db.QueryRowContext(ctx, `SELECT t.result_json FROM conversation c JOIN conversation_turn t ON t.conversation_id=c.id JOIN message m ON m.request_id=t.request_id AND m.role='assistant'
- WHERE c.user_id=? AND c.id=? AND t.status='completed' AND (json_array_length(t.result_json,'$.cards')>0 OR json_array_length(t.result_json,'$.restaurant_cards')>0 OR json_array_length(t.result_json,'$.alternatives')>0) ORDER BY m.seq DESC LIMIT 1`, owner, id).Scan(&raw)
+	err := db.QueryRowContext(ctx, `SELECT m.id,t.result_json FROM conversation c JOIN conversation_turn t ON t.conversation_id=c.id JOIN message m ON m.request_id=t.request_id AND m.role='assistant'
+ WHERE c.user_id=? AND c.id=? AND t.status='completed' AND (json_array_length(t.result_json,'$.cards')>0 OR json_array_length(t.result_json,'$.restaurant_cards')>0 OR json_array_length(t.result_json,'$.alternatives')>0) ORDER BY m.seq DESC LIMIT 1`, owner, id).Scan(&messageID, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return "", nil, nil
 	}
-	return json.RawMessage(raw), err
+	return messageID, json.RawMessage(raw), err
 }

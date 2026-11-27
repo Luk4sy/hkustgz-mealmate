@@ -14,9 +14,22 @@ import (
 )
 
 func attachPhase1B(d *phaseDialogue) {
+	attachPhase1BRunner(d, false)
+}
+
+// S-T12 protocol tests exercise the proposal boundary without a commit
+// capability. S-T14 route tests use the same runner with its normal capability.
+func attachPhase1BProposalOnly(d *phaseDialogue) {
+	attachPhase1BRunner(d, true)
+}
+
+func attachPhase1BRunner(d *phaseDialogue, proposalOnly bool) {
 	d.handler.Close()
 	impl := agent.NewPhase1BDialogue(d.db, d.clock, d.model)
 	d.handler = NewHandlerWithRunner(d.db, func(ctx context.Context, in agent.Request) (json.RawMessage, error) {
+		if proposalOnly {
+			in.FinalizeTurn = nil
+		}
 		raw, err := impl(ctx, in)
 		d.runnerErrors <- err
 		return raw, err
@@ -68,7 +81,7 @@ func phase1BFinalize(action string, query *string, ids, phrases []string, templa
 // valid native terminal proposal reaches the S-T14 gate without publishing.
 func TestPhase1BStructuredCorrection(t *testing.T) {
 	d := startPhaseDialogue(t)
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 	t.Log("trace format: SDK invocation ID → logical model call → tool call/result")
 	var invocation string
 	trace := func(label string, script dialogueScript) dialogueScript {
@@ -156,7 +169,7 @@ func TestPhase1BOrdinaryConditions(t *testing.T) {
 		t.Run(text, func(t *testing.T) {
 			d := startPhaseDialogue(t)
 			d.sql("INSERT INTO user_profile VALUES('a','喜欢清淡','旧资料仅原样保留','today')")
-			attachPhase1B(d)
+			attachPhase1BProposalOnly(d)
 			_, err := d.turn(fmt.Sprint("ordinary", i), text, "failed", 2,
 				func(_ context.Context, req *model.Request) (model.Message, error) {
 					input, err := phase1BInput(req)
@@ -199,7 +212,7 @@ func TestPhase1BOrdinaryConditions(t *testing.T) {
 // valid social proposal still cannot reach SSE or history before verification.
 func TestPhase1BFinalProposalCorrection(t *testing.T) {
 	d := startPhaseDialogue(t)
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 	_, err := d.turn("social", "你好", "failed", 2,
 		func(_ context.Context, _ *model.Request) (model.Message, error) {
 			return phase1BCall("finalize_turn", "invalid-phrase", phase1BFinalize("answer", nil, nil, []string{"invented"}, nil)), nil
@@ -220,7 +233,7 @@ func TestPhase1BFinalProposalCorrection(t *testing.T) {
 // AF-AT32/42: menu facts use named arguments and do not alter this meal.
 func TestPhase1BFactLookup(t *testing.T) {
 	d := startPhaseDialogue(t)
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 	_, err := d.turn("fact", "学校哪家有番茄面，多少钱？", "failed", 2,
 		func(_ context.Context, _ *model.Request) (model.Message, error) {
 			return phase1BCall("lookup_fact", "dish", `{"kind":"dish","name":"番茄面"}`), nil
@@ -254,7 +267,7 @@ func TestPhase1BInheritedStateAndStaleReference(t *testing.T) {
 	d := startPhaseDialogue(t)
 	d.sql(`INSERT INTO meal_search(conversation_id,state_json) VALUES (?,?)`, d.conv,
 		`{"at":"2026-11-26T04:00:00Z","meal":"","keyword":"","budget_yuan":null,"exclusions":[],"seen_food_ids":{},"phase_1b":{"meal_ref":"saved","version":"current","meal":"lunch","keyword":"面","max_budget_yuan":15,"target_count":2,"seen_food_ids":{"n1":true}}}`)
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 	_, err := d.turn("batch", "换一批", "failed", 3,
 		func(_ context.Context, req *model.Request) (model.Message, error) {
 			input, err := phase1BInput(req)
@@ -291,7 +304,7 @@ func TestPhase1BInheritedStateAndStaleReference(t *testing.T) {
 // model includes a unique adjacent quotation. Neither path parses intent in Go.
 func TestPhase1BRepeatedSourceCorrection(t *testing.T) {
 	d := startPhaseDialogue(t)
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 	var id string
 	args := func(before string) string {
 		raw, _ := json.Marshal(map[string]any{"patches": []any{map[string]any{"field": "max_budget_yuan", "op": "set", "value": "15",
@@ -335,7 +348,7 @@ func TestPhase1BMenuOutcomeBoundaries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := startPhaseDialogue(t)
 			d.sql(tc.setup)
-			attachPhase1B(d)
+			attachPhase1BProposalOnly(d)
 			first := modelCalls("search_menu", "{}")
 			if tc.expected == "" {
 				_, err := d.turn("outcome", "帮我选饭", "failed", 1, first)
@@ -366,7 +379,7 @@ func TestPhase1BMenuOutcomeBoundaries(t *testing.T) {
 // AF-AT33/34/36: replacing the query ID does not replace sourced conditions.
 func TestPhase1BSameTurnRequeryKeepsBudget(t *testing.T) {
 	d := startPhaseDialogue(t)
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 	const text = "午餐最多15元"
 	var firstID, currentID string
 	var eligible []string
@@ -425,7 +438,7 @@ func TestPhase1BSameTurnRequeryKeepsBudget(t *testing.T) {
 func TestPhase1BCurrentPriceBindsClickedCard(t *testing.T) {
 	d := startPhaseDialogue(t)
 	d.sql(`UPDATE food SET variants_json=json_insert(variants_json, '$[#]', json('{"variant_id":"r1-large","name":"大份","price_yuan":19,"active":true}')) WHERE id='r1'`)
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 	source, _, err := conversation.Accept(t.Context(), d.db, "a", d.conv, "source", "帮我选饭")
 	if err != nil {
 		t.Fatal(err)
@@ -509,7 +522,7 @@ func TestPhase1BCurrentPriceRejectsInactiveCard(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := startPhaseDialogue(t)
-			attachPhase1B(d)
+			attachPhase1BProposalOnly(d)
 			d.sql(`UPDATE food SET variants_json=json_insert(variants_json, '$[#]', json('{"variant_id":"r1-large","name":"大份","price_yuan":19,"active":true}')) WHERE id='r1'`)
 			source, _, err := conversation.Accept(t.Context(), d.db, "a", d.conv, "source", "帮我选饭")
 			if err != nil {
@@ -561,7 +574,7 @@ func TestPhase1BCurrentPriceRejectsInactiveCard(t *testing.T) {
 // distinct outcomes in the same SDK Run.
 func TestPhase1BBudgetAmendmentNeedsValidSource(t *testing.T) {
 	d := startPhaseDialogue(t)
-	attachPhase1B(d)
+	attachPhase1BProposalOnly(d)
 	var messageID string
 	patch := func(quote, amount string) string {
 		return fmt.Sprintf(`{"patches":[{"field":"max_budget_yuan","op":"set","value":%q,"source":{"user_message_id":%q,"quote":%q}}]}`, amount, messageID, quote)

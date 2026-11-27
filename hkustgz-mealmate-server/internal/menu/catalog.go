@@ -11,7 +11,7 @@ import (
 // and personal preferences apply to recommendations, not to a catalog question.
 // fullName is the wording from the question; name may omit a question particle.
 // When allowPartial is false only published names or aliases can match.
-func LookupDish(ctx context.Context, db *sql.DB, fullName, name string, allowPartial bool, limit int) ([]Detail, error) {
+func LookupDish(ctx context.Context, db menuReader, fullName, name string, allowPartial bool, limit int) ([]Detail, error) {
 	return lookupDish(ctx, db, fullName, name, allowPartial, limit, "", false)
 }
 
@@ -25,7 +25,7 @@ func DishFacts(ctx context.Context, db *sql.DB, name, question string, limit int
 	return lookupDish(ctx, db, name, name, true, limit, question, false)
 }
 
-func lookupDish(ctx context.Context, db *sql.DB, fullName, name string, allowPartial bool, limit int, question string, includeDelisted bool) ([]Detail, error) {
+func lookupDish(ctx context.Context, db menuReader, fullName, name string, allowPartial bool, limit int, question string, includeDelisted bool) ([]Detail, error) {
 	const names = `WITH labels(food_id, label) AS (
    SELECT id, lower(replace(name,'＋','+')) FROM food
    UNION ALL

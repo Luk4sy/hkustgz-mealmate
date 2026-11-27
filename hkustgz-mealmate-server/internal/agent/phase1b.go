@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/conversation"
@@ -18,17 +19,17 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool/function"
 )
 
-// NewPhase1BDialogue wires the normal turn executor to B for controlled
-// integration. Valid proposals stop at the S-T14 verification gate.
+// NewPhase1BDialogue wires the controlled B path to the runner and to the
+// accepted turn's finalization capability.
 func NewPhase1BDialogue(db *sql.DB, clock func() time.Time, m model.Model) Runner {
 	return func(ctx context.Context, in Request) (json.RawMessage, error) {
 		if in.Budget == nil {
 			in.Budget = NewTurnBudget()
 		}
-		turn := phaseBTurn{db: db, in: in, now: clock()}
-		_, err := turn.prepare(ctx, m)
-		if err == nil {
-			err = errMenuPublicationPending
+		turn := phaseBTurn{db: db, in: in, clock: clock, now: clock()}
+		err := turn.prepare(ctx, m)
+		if err == nil && !turn.persisted.Load() {
+			return nil, errMenuPublicationPending
 		}
 		return nil, err
 	}
@@ -41,18 +42,21 @@ const phaseBInstruction = `你是 MealMate，为单个学生提供校园餐饮�
 每次发一个工具调用，正文保持为空。最后只调用 finalize_turn。推荐时使用当前查询 ID 和返回的候选规格，空集也必须有实际查询凭据。澄清用允许的模板或问题 ID，礼貌回应只使用 Phrase ID。事实必须来自工具，否则说明数据限制。`
 
 type phaseBTurn struct {
-	db       *sql.DB
-	in       Request
-	now      time.Time
-	query    *phaseBQuery
-	issue    *phaseBIssue
-	decision *phaseBDecision
-	display  json.RawMessage
-	facts    map[string]phaseBEvidence
-	choiceID string
-	choice   *card
-	meal     *conversation.Phase1BMeal
-	bound    *phaseBBoundMeal
+	db    *sql.DB
+	in    Request
+	clock func() time.Time
+	now   time.Time
+	query *phaseBQuery
+	issue *phaseBIssue
+	// Cancellation can close the SDK event stream before the tool returns.
+	proposalOnly atomic.Bool
+	persisted    atomic.Bool
+	displayID    string
+	facts        map[string]phaseBFactArgs
+	choiceID     string
+	meal         *conversation.Phase1BMeal
+	storedMeal   *conversation.Phase1BMeal
+	bound        *phaseBBoundMeal
 }
 
 type phaseBDeclaration struct {
@@ -80,15 +84,15 @@ func phaseBTool[I, O any](name, description, required, optional string, fn func(
 	}}
 }
 
-func (b *phaseBTurn) prepare(ctx context.Context, m model.Model) (*phaseBDecision, error) {
+func (b *phaseBTurn) prepare(ctx context.Context, m model.Model) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	instruction, err := b.instruction(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	decls := []phaseBDeclaration{
-		phaseBTool("search_menu", "选餐：scope、base={meal_ref,version}、target_count 及 patches={field,op,value,source} 列表可选。预算是十进制元字符串。source 提供 user_message_id、quote 及可选 context_before、context_after。", "", "scope base target_count patches", b.search, phaseBSearchShape),
+		phaseBTool("search_menu", "选餐：可传 scope、scope_source、base={meal_ref,version}、target_count、patches={field,op,value,source} 列表。已有当餐时另开一餐用 new_meal、当前 base 和 scope_source，引用明确另开一餐的原话。继续本餐请保留现有条件。预算是十进制元字符串。source 和 scope_source 提供 user_message_id、quote 及可选 context_before、context_after。", "", "scope scope_source base target_count patches", b.search, phaseBSearchShape),
 		phaseBTool("lookup_fact", "只读菜单、价格、规格、餐厅与历史事实，不能提交选餐条件。kind 使用 dish、restaurants、restaurant_menu、hours、snapshot、compare、addon_price；可传结构化菜/餐厅/规格 ID、名称、日期 YYYY-MM-DD、历史消息 ID 和从 1 开始的 positions。", "kind", "name restaurant_id food_id variant_id date scope message_id positions addon", b.lookup, nil),
 		phaseBTool("choose_card", "仅用于用户明确选择，提供已展示的正整数 position 和结构化 source。此处不写入。", "position source", "", b.choose, func(f map[string]json.RawMessage) bool { return phaseBSourceShape(f["source"]) }),
 		phaseBTool("finalize_turn", "提交 recommend、no_results、clarify 或 answer。所有字段都需出现，未使用的标量用 null，数组用空数组。", phaseBProposalFields, "", b.finalize, phaseBProposalShape),
@@ -119,18 +123,22 @@ func (b *phaseBTurn) prepare(ctx context.Context, m model.Model) (*phaseBDecisio
 			cancel(args.Error)
 			return nil, args.Error
 		}
+		if args.ToolName == "finalize_turn" && b.persisted.Load() {
+			return &tool.AfterToolResult{SkipSummarization: true}, nil
+		}
 		return nil, nil
 	})
 	counted := &turnBudgetModel{Model: m, budget: b.in.Budget, stop: cancel}
-	guarded := &phaseBModel{Model: counted, tools: tools, ready: func() bool { return b.decision != nil }}
+	guarded := &phaseBModel{Model: counted, tools: tools, proposalOnly: b.proposalOnly.Load}
 	a := llmagent.New("mealmate-b", llmagent.WithToolCallbacks(callbacks), llmagent.WithModel(guarded),
 		llmagent.WithInstruction(instruction), llmagent.WithTools(tools), llmagent.WithEnableParallelTools(false),
-		llmagent.WithMaxLLMCalls(6), llmagent.WithMaxToolIterations(4), llmagent.WithGenerationConfig(model.GenerationConfig{Stream: false}))
+		llmagent.WithMaxLLMCalls(turnLimits[budgetModel]), llmagent.WithMaxToolIterations(turnLimits[budgetTool]),
+		llmagent.WithGenerationConfig(model.GenerationConfig{Stream: false}))
 	r := runner.NewRunner("mealmate-b", a)
 	defer r.Close()
 	events, err := r.Run(ctx, b.in.UserID, b.in.RequestID, model.NewUserMessage(b.in.Text), sdkagent.WithToolCallArgumentsJSONRepairEnabled(false))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var eventErr error
 	for e := range events {
@@ -138,29 +146,29 @@ func (b *phaseBTurn) prepare(ctx context.Context, m model.Model) (*phaseBDecisio
 			eventErr = errors.New("phase 1B tool loop failed")
 		}
 	}
-	if err := context.Cause(ctx); err != nil {
-		return nil, err
+	if b.persisted.Load() || b.proposalOnly.Load() {
+		return nil
 	}
-	if b.decision != nil {
-		return b.decision, nil
+	if err := context.Cause(ctx); err != nil {
+		return err
 	}
 	if eventErr != nil {
-		return nil, eventErr
+		return eventErr
 	}
-	return nil, errors.New("phase 1B runner ended without a valid proposal")
+	return errors.New("phase 1B runner ended without a committed proposal")
 }
 
 // The provider must hand over one completed native-tool message per step.
 type phaseBModel struct {
 	model.Model
-	tools []tool.Tool
-	ready func() bool
+	tools        []tool.Tool
+	proposalOnly func() bool
 }
 
 func (m phaseBModel) GenerateContent(ctx context.Context, req *model.Request) (<-chan *model.Response, error) {
-	// S-T12 stops internally before another logical model call. It never uses
-	// the SDK's successful terminal shortcut before S-T14 verifies and commits.
-	if m.ready() {
+	// A caller without the accepted turn's capability stays in
+	// proposal-only mode and has no successful terminal.
+	if m.proposalOnly() {
 		return nil, errMenuPublicationPending
 	}
 	stream, err := m.Model.GenerateContent(ctx, req)

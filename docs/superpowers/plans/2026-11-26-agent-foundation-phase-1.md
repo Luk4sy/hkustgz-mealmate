@@ -268,11 +268,15 @@ B 拟采用原生终态工具，复核拒绝能由 SDK 在同一调用中正常�
 - [ ] **GREEN**　在 `internal/agent/dialog.go` 与 `model.go` 分开 B 装配与一次 SDK 执行入口，`provider.go` 只保留同次调用的校验包装。在 `phase_menu.go`、`phase_menu_conditions.go`、`menu_protocol.go` 引入冻结稿中的结构化条件、版本校验、`not_executed` 和终态工具声明。使用精确引文执行普通当餐变更，重复匹配须凭相邻上下文唯一定位。当前会话的当餐状态与长期资料分别授权。已经展示条件的跨会话导入继续走独立确认。B 单独接入当次选择，并断言选择及普通查询不写实际饮食记录或长期喜好。只核对普通偏好的归属、来源及版本。本人明确要保存时允许专用写入。旧过敏文本不改写，B 不套用旧 `restriction_check_required` 或 `dietary_evidence_missing` 门槛。明确长期偏好的语义授权单测验收，生产专用写入是否并入本任务待审批。按 AF-B-D06 接入 1–3 道与缺省 3 道，换批继承当餐目标，核对长期资料零写入。把 B 的 SQL 及状态读写从 A 语义层下面提取。拟在 `dialog_facts.go`、`meal_followup.go`、`restaurant_facts.go`、`venue_compare.go`、`choice.go`、`resume.go` 建 B 可用的结构化适配器，既有 A 包装继续运行。未接通 S-T14 时受控入口可显示工具往返证据，不能发布事实或推荐成功。
 - [ ] **REFACTOR**　B 对用户原话保持为模型输入和来源核对，把 Phase 1B 终态的社交输出限制为结构化 `phrase_ids`，完整发布校验安排在 S-T14。对履约状态用确定性验证，专门审计 profile 自由文本、选择、上下文指代、换餐和故障分支。运行 `go test -race -count=1 ./internal/agent ./internal/platform/httpserver` 及 A 旧用例。回滚只撤销新的 B 接线，A 工作区和旧数据可继续运行。
 
-### S-T14 Phase 1B 接线（待单独授权）
+### S-T14 Phase 1B 接线（受控验收，待独立审查）
 
 - [ ] **RED**　正式路由新增 AF-AT35、AF-AT37、AF-AT39、AF-AT41、AF-AT43、AF-AT46/48 断言，覆盖同一 Runner 的重选回执、第二次变化、四次工具耗尽、伪造正文、Phrase ID 非法组合、普通偏好与资料改版、能力说明与普通澄清、SQLite 写锁与提交前取消、COMMIT 成功后的异常读回和公开状态一致。注入并发更新、读写失败、未执行回执及真空集。
 - [ ] **GREEN**　在 `internal/agent/phase_menu.go`、`recommend.go`、`internal/menu/search.go` 复用有类型的事实读取、候选筛选与渲染。 `internal/conversation/finish.go` 提供同事务内部写入能力，`internal/platform/httpserver/turn_executor.go` 将受限的提交协调器交给 B 最终工具。获取写保留权、首读取一致事实、校验引用与授权、渲染和事务提交。复用同一快照重验预算、普通排除、适用偏好及资料版本。按 AF-B-D03 验证 Phrase ID、无插值的封闭组合与已核验事实，只用固定短句及 Go 渲染正文，不新增模型调用。组合非法由原 Run 处理回执。回滚事务后才能返回重选回执。AfterTool 以持久化结果决定正常停止。COMMIT 不确定时按原轮次 ID 读回。 `messages.go` 仅在合法 `finalize_turn` 已成功持久化时，从已提交结果发布 B 正文及终态。
 - [ ] **REFACTOR**　用默认 journal 与 WAL 演练两连接并发，重新执行 S-T17 的状态读回及断线保护测试。防止旧后置提交再次写成功。使用 `go test -race -count=1 ./...`，对照 A 的历史、SSE、选择和写入。停用 B 仅影响后续新轮次，保留旧编号定位、全量历史及已有状态。上线前需落实跨会话导入确认、普通偏好来源及 Phrase ID 呈现。
+
+受控 B 的 `finalize_turn` 已接入绑定原请求和账号的事务协调器。最终工具先取得写保留权，再在同一事务读取菜单、偏好约束、反馈与事实来源，生成正文、卡片与当餐状态。核验发现候选失效时先回滚，再按共享预算向原 Run 返回替代查询凭据。确认提交后 SDK 结束，worker 和 HTTP 出口各自读回持久化状态；不确定的 COMMIT 由 S-T17 按原请求 ID 裁定。
+
+正式路由回归保留原有 20 个 S-T14 场景，另覆盖提交后的跨轮换批和历史卡问价、较新的当餐版本保护、现价凭据撤销、普通排除复核，以及提交后的取消。长期普通偏好的可信存储、B 口头选择写入和生产入口切换仍按各自审批及发布门处理。
 
 ### S-T16 Phase 1B 验收及发布门
 

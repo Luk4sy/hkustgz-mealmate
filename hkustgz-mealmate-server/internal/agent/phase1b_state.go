@@ -34,10 +34,11 @@ type phaseBPatch struct {
 }
 
 type phaseBSearch struct {
-	Scope   string        `json:"scope,omitempty"`
-	Base    *phaseBBase   `json:"base,omitempty"`
-	Target  *int          `json:"target_count,omitempty"`
-	Patches []phaseBPatch `json:"patches,omitempty"`
+	Scope       string        `json:"scope,omitempty"`
+	ScopeSource *phaseBSource `json:"scope_source,omitempty"`
+	Base        *phaseBBase   `json:"base,omitempty"`
+	Target      *int          `json:"target_count,omitempty"`
+	Patches     []phaseBPatch `json:"patches,omitempty"`
 }
 
 // A tool receipt can expire while the conditions already bound for the turn
@@ -45,6 +46,7 @@ type phaseBSearch struct {
 type phaseBBoundMeal struct {
 	conditions     conversation.Phase1BMeal
 	requiresUpdate bool
+	patches        []phaseBPatch
 }
 
 func (b *phaseBTurn) instruction(ctx context.Context) (string, error) {
@@ -62,17 +64,18 @@ func (b *phaseBTurn) instruction(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if search != nil && search.Phase1B != nil {
+		b.storedMeal = search.Phase1B
 		today := b.now.In(campusTime).Format(time.DateOnly)
 		_, dated := phaseBLocalDate(search.Phase1B.Date)
 		if search.At.In(campusTime).Format(time.DateOnly) == today || (dated && search.Phase1B.Date >= today) {
 			b.meal = search.Phase1B
 		}
 	}
-	snapshot, err := conversation.LatestDisplayedMenu(ctx, b.db, in.UserID, in.ConversationID)
+	displayID, snapshot, err := conversation.LatestDisplayedMenuSource(ctx, b.db, in.UserID, in.ConversationID)
 	if err != nil {
 		return "", err
 	}
-	b.display = snapshot
+	b.displayID = displayID
 	data := struct {
 		Time        string                    `json:"campus_time"`
 		MessageID   string                    `json:"user_message_id"`
@@ -124,6 +127,16 @@ func (b *phaseBTurn) bindSearch(a phaseBSearch) (conversation.Phase1BMeal, time.
 		return meal, time.Time{}, "invalid_scope"
 	}
 	persisted := b.meal
+	if a.ScopeSource != nil && (scope != "new_meal" || !a.ScopeSource.matches(b.in)) {
+		return meal, time.Time{}, "condition_source_conflict"
+	}
+	if scope == "new_meal" && a.ScopeSource == nil {
+		if b.bound != nil {
+			scope = "current_meal"
+		} else if persisted != nil {
+			return meal, time.Time{}, "new_meal_source_required"
+		}
+	}
 	usesBase := scope == "next_batch" || scope == "switch_restaurant" ||
 		persisted != nil && (len(a.Patches) > 0 || scope == "new_meal")
 	if usesBase || a.Base != nil {
@@ -135,7 +148,13 @@ func (b *phaseBTurn) bindSearch(a phaseBSearch) (conversation.Phase1BMeal, time.
 	if b.bound != nil {
 		current = &b.bound.conditions
 	}
-	if current != nil && scope != "new_meal" {
+	if scope == "new_meal" && b.bound != nil {
+		// Drop conditions inherited from a previous meal, retaining changes
+		// already authorized by this user message across tool calls.
+		if issue := b.bound.applyTurnPatches(&meal); issue != "" {
+			return meal, time.Time{}, issue
+		}
+	} else if current != nil && scope != "new_meal" {
 		meal = *current
 		meal.Exclusions = slices.Clone(current.Exclusions)
 		meal.Seen = maps.Clone(current.Seen)
@@ -173,24 +192,53 @@ func (b *phaseBTurn) bindSearch(a phaseBSearch) (conversation.Phase1BMeal, time.
 	if a.Target != nil && *a.Target != meal.Target {
 		return meal, time.Time{}, "target_count_conflict"
 	}
-	now := b.now.In(campusTime)
 	if meal.Date == "" {
-		meal.Date = now.Format(time.DateOnly)
+		meal.Date = b.now.In(campusTime).Format(time.DateOnly)
 	}
+	at, issue := phaseBMealTime(meal, b.now)
+	return meal, at, issue
+}
+
+func (b *phaseBBoundMeal) applyTurnPatches(meal *conversation.Phase1BMeal) string {
+	added := map[string]bool{}
+	for _, patch := range b.patches {
+		if patch.Field != "exclusions" {
+			if issue := patch.apply(meal); issue != "" {
+				return issue
+			}
+		} else if patch.Op == "add" {
+			var terms []phaseBExclusionValue
+			if json.Unmarshal(patch.Value, &terms) != nil {
+				return "invalid_exclusions"
+			}
+			for _, term := range terms {
+				added[term.Term] = true
+			}
+		}
+	}
+	for _, exclusion := range b.conditions.Exclusions {
+		if added[exclusion.Term] {
+			meal.Exclusions = append(meal.Exclusions, exclusion)
+		}
+	}
+	return ""
+}
+
+func phaseBMealTime(meal conversation.Phase1BMeal, now time.Time) (time.Time, string) {
+	now = now.In(campusTime)
 	date, ok := phaseBLocalDate(meal.Date)
 	if !ok {
-		return meal, time.Time{}, "invalid_date"
+		return time.Time{}, "invalid_date"
 	}
 	hour, minute, second, nanos := now.Hour(), now.Minute(), now.Second(), now.Nanosecond()
 	if meal.Meal != "" {
 		hour = map[string]int{"breakfast": 8, "lunch": 12, "dinner": 18}[meal.Meal]
 		if hour == 0 {
-			return meal, time.Time{}, "invalid_meal"
+			return time.Time{}, "invalid_meal"
 		}
 		minute, second, nanos = 0, 0, 0
 	}
-	at := time.Date(date.Year(), date.Month(), date.Day(), hour, minute, second, nanos, campusTime)
-	return meal, at, ""
+	return time.Date(date.Year(), date.Month(), date.Day(), hour, minute, second, nanos, campusTime), ""
 }
 
 func phaseBLocalDate(value string) (time.Time, bool) {
@@ -251,13 +299,15 @@ func (p phaseBPatch) apply(meal *conversation.Phase1BMeal) string {
 	return ""
 }
 
+type phaseBExclusionValue struct {
+	Term     string `json:"term"`
+	Evidence string `json:"evidence_status"`
+}
+
 func (p phaseBPatch) applyExclusions(meal *conversation.Phase1BMeal) string {
 	switch p.Op {
 	case "add":
-		var additions []struct {
-			Term     string `json:"term"`
-			Evidence string `json:"evidence_status"`
-		}
+		var additions []phaseBExclusionValue
 		if protocolList(p.Value, "term evidence_status", "") != nil || json.Unmarshal(p.Value, &additions) != nil || len(additions) == 0 || len(additions)+len(meal.Exclusions) > 12 {
 			return "invalid_exclusions"
 		}
@@ -303,6 +353,9 @@ func phaseBSearchShape(fields map[string]json.RawMessage) bool {
 	if !optionalPhaseBObject(fields["base"], "meal_ref version", "") {
 		return false
 	}
+	if raw := fields["scope_source"]; len(raw) != 0 && string(raw) != "null" && !phaseBSourceShape(raw) {
+		return false
+	}
 	raw := fields["patches"]
 	if len(raw) == 0 || string(raw) == "null" {
 		return true
@@ -332,6 +385,6 @@ func phaseBProposalShape(fields map[string]json.RawMessage) bool {
 	if len(raw) == 0 || string(raw) == "null" {
 		return true
 	}
-	parts, err := protocolObject(raw, "", "query_id scope base patches")
+	parts, err := protocolObject(raw, "", "query_id scope scope_source base patches")
 	return err == nil && phaseBSearchShape(parts)
 }

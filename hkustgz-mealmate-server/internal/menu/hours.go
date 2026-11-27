@@ -2,7 +2,6 @@ package menu
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"slices"
 	"time"
@@ -10,6 +9,7 @@ import (
 
 type HoursRange struct{ Start, End int }
 type RestaurantHours struct {
+	ID                 string `json:"-"`
 	Name               string
 	Location           *string
 	Active             bool
@@ -20,8 +20,8 @@ type RestaurantHours struct {
 
 // HoursForDate reads a restaurant independently of its food listings. An ID
 // comes from a persisted card. Otherwise resolve the literal name, exact first.
-func HoursForDate(ctx context.Context, db *sql.DB, id, name string, local time.Time) ([]RestaurantHours, error) {
-	rows, err := db.QueryContext(ctx, `SELECT name,location,active,hours_json,closed_weekdays_json,sources_json FROM restaurant
+func HoursForDate(ctx context.Context, db menuReader, id, name string, local time.Time) ([]RestaurantHours, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id,name,location,active,hours_json,closed_weekdays_json,sources_json FROM restaurant
 WHERE (?1<>'' AND id=?1) OR (?1='' AND ?2<>'' AND
  (name=?2 COLLATE NOCASE OR (instr(lower(name),lower(?2))>0 AND NOT EXISTS(SELECT 1 FROM restaurant WHERE name=?2 COLLATE NOCASE))))
 ORDER BY name,id LIMIT 7`, id, name)
@@ -37,7 +37,7 @@ ORDER BY name,id LIMIT 7`, id, name)
 	for rows.Next() {
 		var r RestaurantHours
 		var hours, closed, sources []byte
-		if err := rows.Scan(&r.Name, &r.Location, &r.Active, &hours, &closed, &sources); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Location, &r.Active, &hours, &closed, &sources); err != nil {
 			return nil, err
 		}
 		var slots []hoursSlot

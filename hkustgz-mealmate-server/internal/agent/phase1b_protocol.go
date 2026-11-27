@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -38,15 +36,26 @@ type phaseBIssue struct {
 	toolIssue
 }
 
+type phaseBMenuSnapshot struct {
+	receipt       phaseBReceipt
+	at            time.Time
+	items, closed []menu.Detail
+}
+
 func phaseBEmptyReceipt(status string) phaseBReceipt {
 	return phaseBReceipt{Status: status, Issues: []phaseBIssue{}, Warnings: []string{}}
 }
 
-func (b *phaseBTurn) reject(status, code, message string) phaseBReceipt {
+func phaseBRejection(status, code, message string) phaseBReceipt {
 	issue := phaseBIssue{ID: rand.Text(), toolIssue: newMenuIssue(code, "", message, nil, nil)}
-	b.issue = &issue
 	reply := phaseBEmptyReceipt(status)
 	reply.Issues = append(reply.Issues, issue)
+	return reply
+}
+
+func (b *phaseBTurn) reject(status, code, message string) phaseBReceipt {
+	reply := phaseBRejection(status, code, message)
+	b.issue = &reply.Issues[0]
 	return reply
 }
 
@@ -60,32 +69,54 @@ func (b *phaseBTurn) search(ctx context.Context, args phaseBSearch) (phaseBRecei
 			status = toolConflict
 		case "invalid_target_count":
 			message = "每次可推荐一至三道菜，请确认是否调整数量。"
+		case "new_meal_source_required":
+			status, message = toolConflict, "请确认是继续这餐，还是另开一餐。"
 		case "resume_confirmation_required":
 			status, message = toolClarify, "沿用其他会话前需要先展示条件并确认。"
 		}
 		return b.reject(status, issue, message), nil
 	}
+	startsMeal := args.Scope == "new_meal" && (args.ScopeSource != nil || b.bound == nil)
+	requiresUpdate := len(args.Patches) != 0 || startsMeal || args.Scope == "switch_restaurant" ||
+		b.bound != nil && b.bound.requiresUpdate
+	snapshot, err := b.readMenu(ctx, b.db, condition, at, b.now, requiresUpdate)
+	if err != nil {
+		return phaseBReceipt{}, err
+	}
+	receipt := snapshot.receipt
+	if len(receipt.Issues) == 0 || receipt.Issues[0].Code != "unknown_menu_filter" {
+		var patches []phaseBPatch
+		if b.bound != nil {
+			patches = b.bound.patches
+		}
+		b.bound = &phaseBBoundMeal{conditions: condition, requiresUpdate: requiresUpdate, patches: append(patches, args.Patches...)}
+	}
+	b.query = receipt.Data
+	if len(receipt.Issues) != 0 {
+		b.issue = &receipt.Issues[0]
+	}
+	return receipt, nil
+}
+
+func (b *phaseBTurn) readMenu(ctx context.Context, db conversation.VerificationReader, condition conversation.Phase1BMeal, at, now time.Time, requiresUpdate bool) (phaseBMenuSnapshot, error) {
 	if condition.RestaurantID != "" || condition.Category != "" {
 		var found bool
-		err := b.db.QueryRowContext(ctx, `SELECT
+		err := db.QueryRowContext(ctx, `SELECT
  (?1='' OR EXISTS(SELECT 1 FROM restaurant WHERE id=?1 AND active=1))
  AND (?2='' OR EXISTS(SELECT 1 FROM food WHERE category=?2 AND active=1))`, condition.RestaurantID, condition.Category).Scan(&found)
 		if err != nil {
-			return phaseBReceipt{}, err
+			return phaseBMenuSnapshot{}, err
 		}
 		if !found {
-			return b.reject(toolClarify, "unknown_menu_filter", "请确认餐厅或菜单已收录的类别。"), nil
+			return phaseBMenuSnapshot{receipt: phaseBRejection(toolClarify, "unknown_menu_filter", "请确认餐厅或菜单已收录的类别。")}, nil
 		}
 	}
-	requiresUpdate := len(args.Patches) != 0 || args.Scope == "new_meal" || args.Scope == "switch_restaurant" ||
-		b.bound != nil && b.bound.requiresUpdate
-	b.bound = &phaseBBoundMeal{conditions: condition, requiresUpdate: requiresUpdate}
 	if slices.ContainsFunc(condition.Exclusions, func(e conversation.OrdinaryExclusion) bool { return e.Evidence == "unresolved" }) {
-		return b.reject(toolClarify, "exclusion_unresolved", "请确认需要排除的普通口味。"), nil
+		return phaseBMenuSnapshot{receipt: phaseBRejection(toolClarify, "exclusion_unresolved", "请确认需要排除的普通口味。")}, nil
 	}
-	list, err := menu.SearchForPhase1B(ctx, b.db, b.in.UserID, condition.Keyword, at, condition.BudgetYuan)
+	list, err := menu.SearchForPhase1B(ctx, db, b.in.UserID, condition.Keyword, at, condition.BudgetYuan)
 	if err != nil {
-		return phaseBReceipt{}, err
+		return phaseBMenuSnapshot{}, err
 	}
 	var exclusions []string
 	for _, exclusion := range condition.Exclusions {
@@ -120,29 +151,30 @@ func (b *phaseBTurn) search(ctx context.Context, args phaseBSearch) (phaseBRecei
 	for _, opt := range opts {
 		c, err := menuToolCandidate(offered[opt.ID])
 		if err != nil {
-			return phaseBReceipt{}, err
+			return phaseBMenuSnapshot{}, err
 		}
 		q.Candidates = append(q.Candidates, c)
 	}
-	opts, offered = optionsFor(filter(list.Closed))
+	closed := filter(list.Closed)
+	opts, offered = optionsFor(closed)
 	for _, opt := range opts {
 		c, err := menuToolCandidate(offered[opt.ID])
 		if err != nil {
-			return phaseBReceipt{}, err
+			return phaseBMenuSnapshot{}, err
 		}
 		q.Alternatives = append(q.Alternatives, toolAlternative{toolCandidate: c, ReasonCode: "restaurant_closed"})
 	}
 	receipt := phaseBEmptyReceipt(toolSuccess)
 	receipt.Data = q
-	if condition.Date > b.now.In(campusTime).Format(time.DateOnly) {
+	if condition.Date > now.In(campusTime).Format(time.DateOnly) {
 		receipt.Warnings = append(receipt.Warnings, "按目标日期的已收录菜单和营业安排推荐，无法确认当天实际供餐或库存。")
 	}
 	priceGap, hoursGap := len(filter(list.UnknownPrices)) > 0, len(filter(list.UnknownHours)) > 0
 	switch {
 	case len(q.Candidates) == 0 && (priceGap || hoursGap):
-		clarification := b.reject(toolClarify, "menu_evidence_missing", "部分菜品缺少可核实的营业或价格信息。")
+		clarification := phaseBRejection(toolClarify, "menu_evidence_missing", "部分菜品缺少可核实的营业或价格信息。")
 		clarification.Warnings = receipt.Warnings
-		return clarification, nil
+		return phaseBMenuSnapshot{receipt: clarification, at: at}, nil
 	case len(q.Candidates) == 0:
 		receipt.Status = toolEmpty
 	case len(q.Candidates) < q.Target:
@@ -150,8 +182,7 @@ func (b *phaseBTurn) search(ctx context.Context, args phaseBSearch) (phaseBRecei
 		receipt.Warnings = append(receipt.Warnings, "符合本餐条件的菜品少于目标数量。")
 	}
 	q.status = receipt.Status
-	b.query = q
-	return receipt, nil
+	return phaseBMenuSnapshot{receipt: receipt, at: at, items: items, closed: closed}, nil
 }
 
 func phaseBMatches(c conversation.Phase1BMeal, d menu.Detail) bool {
@@ -198,18 +229,11 @@ type phaseBProposal struct {
 }
 
 type phaseBUpdate struct {
-	QueryID *string       `json:"query_id,omitempty"`
-	Scope   string        `json:"scope,omitempty"`
-	Base    *phaseBBase   `json:"base,omitempty"`
-	Patches []phaseBPatch `json:"patches,omitempty"`
-}
-
-type phaseBDecision struct {
-	Proposal phaseBProposal
-	Query    *phaseBQuery
-	Meal     *conversation.MealSearch
-	Facts    []phaseBEvidence
-	Choice   *card
+	QueryID     *string       `json:"query_id,omitempty"`
+	Scope       string        `json:"scope,omitempty"`
+	ScopeSource *phaseBSource `json:"scope_source,omitempty"`
+	Base        *phaseBBase   `json:"base,omitempty"`
+	Patches     []phaseBPatch `json:"patches,omitempty"`
 }
 
 var phaseBTemplates = map[string]string{
@@ -223,72 +247,6 @@ var phaseBPhrases = map[string]string{
 	"acknowledge": "我可以帮你查校园菜单或选一餐。",
 }
 
-func (b *phaseBTurn) finalize(_ context.Context, p phaseBProposal) (phaseBReceipt, error) {
-	if !b.validProposal(p) {
-		return b.reject(toolConflict, "invalid_proposal", "请用当前工具凭据和允许的字段重新提交。"), nil
-	}
-	if b.decision != nil {
-		return phaseBReceipt{}, errors.New("duplicate terminal proposal")
-	}
-	q := b.query
-	decision := &phaseBDecision{Proposal: p}
-	for _, id := range p.FactIDs {
-		decision.Facts = append(decision.Facts, b.facts[id])
-	}
-	if p.ChoiceRef != nil {
-		decision.Choice = b.choice
-	}
-	if p.QueryID != nil {
-		decision.Query = q
-	}
-	if p.MealUpdate != nil && p.MealUpdate.QueryID != nil &&
-		(p.MealUpdate.Scope != "" || p.MealUpdate.Base != nil || p.MealUpdate.Patches != nil || q == nil || *p.MealUpdate.QueryID != q.QueryID) {
-		return b.reject(toolConflict, "invalid_meal_update", "当餐更新必须绑定该查询。"), nil
-	}
-	if p.Action == "recommend" || p.MealUpdate != nil {
-		var c conversation.Phase1BMeal
-		if p.MealUpdate == nil || p.MealUpdate.QueryID != nil {
-			c = q.Conditions
-		} else {
-			if len(p.MealUpdate.Patches) == 0 {
-				return b.reject(toolNotExecuted, "invalid_meal_update", "当餐条件更新没有提供补丁。"), nil
-			}
-			args := phaseBSearch{Scope: p.MealUpdate.Scope, Base: p.MealUpdate.Base, Patches: p.MealUpdate.Patches}
-			condition, _, issue := b.bindSearch(args)
-			if issue != "" || p.QueryID != nil {
-				return b.reject(toolConflict, "invalid_meal_update", "请使用查询所绑定的条件，或重新核对当餐更新。"), nil
-			}
-			c = condition
-		}
-		if c.Ref == "" {
-			c.Ref = rand.Text()
-		}
-		c.Version = rand.Text()
-		c.Seen = maps.Clone(c.Seen)
-		if c.Seen == nil {
-			c.Seen = map[string]bool{}
-		}
-		if p.Action == "recommend" {
-			c.LastRestaurants = nil
-			for _, id := range p.VariantIDs {
-				for _, selected := range q.Candidates {
-					if selected.VariantID == id {
-						c.Seen[selected.FoodID] = true
-						if !slices.Contains(c.LastRestaurants, selected.RestaurantID) {
-							c.LastRestaurants = append(c.LastRestaurants, selected.RestaurantID)
-						}
-						break
-					}
-				}
-			}
-		}
-		decision.Meal = &conversation.MealSearch{Phase1B: &c, At: b.now, Seen: c.Seen}
-	}
-	b.decision = decision
-	// Returning the S-T14 gate to the outer executor is an internal stop.
-	return phaseBEmptyReceipt("verification_pending"), nil
-}
-
 func (b *phaseBTurn) validProposal(p phaseBProposal) bool {
 	if !nonblankList(p.VariantIDs) || !nonblankList(p.FactIDs) || !nonblankList(p.PhraseIDs) ||
 		!optionalNonblank(p.QueryID) || !optionalNonblank(p.IssueID) || !optionalNonblank(p.TemplateID) || !optionalNonblank(p.ChoiceRef) {
@@ -296,12 +254,12 @@ func (b *phaseBTurn) validProposal(p phaseBProposal) bool {
 	}
 	facts := map[string]bool{}
 	for _, id := range p.FactIDs {
-		if b.facts[id].ID == "" || facts[id] {
+		if _, exists := b.facts[id]; !exists || facts[id] {
 			return false
 		}
 		facts[id] = true
 	}
-	if p.ChoiceRef != nil && (p.Action != "answer" || b.choice == nil || *p.ChoiceRef != b.choiceID) {
+	if p.ChoiceRef != nil && (p.Action != "answer" || *p.ChoiceRef != b.choiceID) {
 		return false
 	}
 	q := b.query

@@ -56,7 +56,7 @@ type MealSearch struct {
 	Seen                map[string]bool   `json:"seen_food_ids"`
 }
 
-func ReadMealSearch(ctx context.Context, db *sql.DB, owner, conversationID string) (*MealSearch, error) {
+func ReadMealSearch(ctx context.Context, db reader, owner, conversationID string) (*MealSearch, error) {
 	var raw string
 	err := db.QueryRowContext(ctx, `SELECT s.state_json FROM meal_search s
  JOIN conversation c ON c.id=s.conversation_id WHERE c.user_id=? AND c.id=?`, owner, conversationID).Scan(&raw)

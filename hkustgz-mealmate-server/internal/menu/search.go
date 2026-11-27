@@ -142,7 +142,7 @@ func SearchForPhase1(ctx context.Context, db *sql.DB, owner, keyword string, at 
 
 // SearchForPhase1B reads catalog evidence and feedback without applying the
 // legacy profile gate. The agent supplies supported ordinary filters.
-func SearchForPhase1B(ctx context.Context, db *sql.DB, owner, keyword string, at time.Time, budgetYuan *float64) (PersonalCandidates, error) {
+func SearchForPhase1B(ctx context.Context, db menuReader, owner, keyword string, at time.Time, budgetYuan *float64) (PersonalCandidates, error) {
 	if strings.TrimSpace(owner) == "" {
 		return PersonalCandidates{}, fmt.Errorf("menu candidate search requires a user ID")
 	}

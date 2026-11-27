@@ -101,12 +101,35 @@ func (e *turnExecutor) execute(in agent.Request) {
 	var change conversation.MealSearchChange
 	in.MealSearchChange = &change
 	in.Budget = agent.NewTurnBudget()
+	var finalizing sync.Mutex
+	var runnerReturned, finalized bool
+	var commitErr error
+	in.FinalizeTurn = func(ctx context.Context, verify conversation.TurnVerification) error {
+		finalizing.Lock()
+		defer finalizing.Unlock()
+		if runnerReturned || finalized || commitErr != nil {
+			return conversation.ErrNotPending
+		}
+		err := conversation.VerifyAndComplete(ctx, e.db, in.UserID, in.ConversationID, in.RequestID, verify)
+		var uncertain *conversation.TurnCommitError
+		switch {
+		case err == nil:
+			finalized = true
+		case errors.As(err, &uncertain):
+			commitErr = err
+		}
+		return err
+	}
 	result, err := e.invoke(runCtx, in)
+	// Wait for any tool that was already finalizing when cancellation ended
+	// the SDK run, then close the commit capability for this invocation.
+	finalizing.Lock()
+	runnerReturned = true
+	finalizing.Unlock()
 	if runCtx.Err() != nil {
 		err = runCtx.Err()
 	}
-	var commitErr error
-	if err == nil {
+	if err == nil && !finalized && commitErr == nil {
 		commitErr = e.commit(runCtx, e.db, in.RequestID, result, change)
 		if commitErr == nil {
 			return
@@ -117,13 +140,13 @@ func (e *turnExecutor) execute(in agent.Request) {
 	// Readback and failure cleanup can outlive the run, but share one bound.
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
-	if commitErr != nil {
+	if finalized || commitErr != nil {
 		status, readErr := e.readStatus(ctx, e.db, in.RequestID)
 		if readErr != nil {
 			slog.Error("could not resolve turn commit", "request_id", in.RequestID, "commit_error", commitErr, "error", readErr)
 			return
 		}
-		if status != "pending" {
+		if finalized || status != "pending" {
 			return
 		}
 	}
