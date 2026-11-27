@@ -191,7 +191,7 @@ SQLite 读失败、模型中断、工具协议或 JSON 损坏、取消或执行�
 
 | 字段 | 结构与含义 |
 | --- | --- |
-| `scope` | `current_meal`（省略或 null 时默认）、`new_meal`、`next_batch`、`switch_restaurant`、`resume_meal`。日期变化或另点一餐由模型提出，Go 只验证结构化条件和授权。 |
+| `scope` | `current_meal`（省略或 null 时默认）、`new_meal`、`next_batch`、`switch_restaurant`、`resume_meal`。日期变化或另点一餐由模型提出，Go 只验证结构化条件和授权。明确另点一餐时，`new_meal` 从默认条件开始，省略日期或餐次可直接查。已有当餐状态时必须提供匹配的 `base`，即使同轮已查过旧餐也不继承其条件。 |
 | `base` | null 或 `{meal_ref, version}`，引用当前已认证会话中 Go 发放的状态版本。当前餐只读默认绑定最新状态，有显式引用时必须匹配。换批、换店及现有状态的写入必须引用当前版本。`resume_meal` 使用服务端发放并绑定当前目标会话的续餐引用作为 `base.meal_ref`，`version` 对应同账号的原用餐状态版本。导入先向用户展示来源餐次及全部拟沿用条件，等待本人确认。确认绑定已展示版本与目标会话，条件变化后重新展示并确认。收到有效确认后再导入。 |
 | `target_count` | 只接受整数 1、2、3。无明确数量及有效当餐目标时，省略或 null 由服务端取默认 3。已明确的当餐目标继续有效。显式根字段须与已生效或附用户来源的补丁所指定的目标一致。换批绑定原目标，省略或 null 时继承，数量变更须由当餐补丁授权。旧换批状态没有记录目标时使用 3；有目标但无效时按状态错误处理。 |
 | `patches` | 省略、null、`[]` 都代表没有变更。每项是 `{field, op, value, source}`。跨会话导入才允许附 `confirmation_id`。同字段最多一项，来源与认证主体和当前轮次绑定，不接受模型提供的账号或时间戳作为授权。 |
@@ -245,6 +245,8 @@ B 沿用查询回执根字段 `status,data,issues,warnings`，数组均必填且
 | 技术故障 | SQL/供应商故障、取消、超时、无法交付可信结果。 | 是 Go 错误和既有失败协议，不是第七种工具业务状态。只有持久化已结束的正常业务轮次才能发布成功。 |
 
 `lookup_fact` 用结构化实体、事实类型、时效和引用选取证据。输入中的模型建议菜名、餐厅名只能作为数据库查询键，历史位置或规格必须绑定已归属的源消息、展示顺序或已验证卡 ID。模型可从 `dish`、`restaurant_menu`、`restaurants`、`hours`、`snapshot`、`compare`、`addon_price` 等已有事实能力中指明操作。现价、历史价和营业日期分别用枚举及结构化日期表达。Go 发放本轮证据引用 `fact_id`，绑定范围与时效。核验时重读现行证据或同一有效历史快照。查询得不到证明时回明确业务缺口。B 的 `choose_card` 只提出可授权的选择和目标引用，实际写入放到终态事务。A 保留旧工具；B 两个工具只复用其事实读写组件。B 尚未具备这两个无语义适配器时，发布门不开放，不能以 A 的解析器做同轮后备。
+
+对已验证的菜品卡查现价时，`dish` 绑定该餐厅、菜品与指定规格。签发凭据前检查餐厅和菜品有效、菜品未暂缓推荐、指定规格有效。对象失效时返回 `needs_clarification`、`fact_evidence_missing` 和 `data:null`。历史价格仍按原快照核实。
 
 B 的终态由模型对 `finalize_turn` 发起原生工具调用。入参固定为 `{action,query_id,variant_ids,fact_ids,issue_id,template_id,meal_update,choice_ref,phrase_ids}`，标量或对象缺值用 null，集合缺值用 `[]`。适用字段以外须为空。模型自填的价格、规格名、事实理由、`text` 和 `social_text` 均为非法字段。
 

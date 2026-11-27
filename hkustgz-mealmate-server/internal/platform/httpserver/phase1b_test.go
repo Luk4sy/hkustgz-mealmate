@@ -496,6 +496,67 @@ func TestPhase1BCurrentPriceBindsClickedCard(t *testing.T) {
 	}
 }
 
+// AF-AT32/42: an old card can still be referenced, but an invalid current
+// listing cannot grant price evidence.
+func TestPhase1BCurrentPriceRejectsInactiveCard(t *testing.T) {
+	for _, tc := range []struct {
+		name, change string
+	}{
+		{"delisted_food", "UPDATE food SET active=0 WHERE id='r1'"},
+		{"inactive_restaurant", "UPDATE restaurant SET active=0 WHERE id='r'"},
+		{"review_hold", "UPDATE food SET review_hold=1 WHERE id='r1'"},
+		{"inactive_variant", "UPDATE food SET variants_json=json_set(variants_json, '$[0].active', json('false')) WHERE id='r1'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := startPhaseDialogue(t)
+			attachPhase1B(d)
+			d.sql(`UPDATE food SET variants_json=json_insert(variants_json, '$[#]', json('{"variant_id":"r1-large","name":"大份","price_yuan":19,"active":true}')) WHERE id='r1'`)
+			source, _, err := conversation.Accept(t.Context(), d.db, "a", d.conv, "source", "帮我选饭")
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshot := json.RawMessage(`{"kind":"recommendation","text":"推荐土豆饭","cards":[{"restaurant_id":"r","food_id":"r1","variant_id":"r1-v","food_name":"土豆饭","price_yuan":9}]}`)
+			if err := conversation.Complete(t.Context(), d.db, source.RequestID, snapshot); err != nil {
+				t.Fatal(err)
+			}
+			d.sql(tc.change)
+			d.model.scripts <- modelCalls("lookup_fact", `{"kind":"dish"}`)
+			d.model.scripts <- afterPhase1BTool("lookup_fact", "lookup", func(raw json.RawMessage) (model.Message, error) {
+				var got struct {
+					Status string
+					Data   json.RawMessage
+					Issues []struct {
+						ID   string `json:"issue_id"`
+						Code string
+					}
+				}
+				if json.Unmarshal(raw, &got) != nil || got.Status != "needs_clarification" ||
+					string(got.Data) != "null" || strings.Contains(string(raw), `"fact_id"`) ||
+					len(got.Issues) != 1 || got.Issues[0].Code != "fact_evidence_missing" || got.Issues[0].ID == "" {
+					return model.Message{}, fmt.Errorf("inactive clicked card granted price evidence: %s", raw)
+				}
+				t.Logf("lookup_fact status=%s issue=%s data=%s", got.Status, got.Issues[0].Code, got.Data)
+				args := fmt.Sprintf(`{"action":"clarify","issue_id":%q,"query_id":null,"variant_ids":[],"fact_ids":[],"template_id":null,"meal_update":null,"choice_ref":null,"phrase_ids":[]}`, got.Issues[0].ID)
+				return phase1BCall("finalize_turn", "clarify", args), nil
+			})
+			path := "conversations/" + d.conv
+			body := fmt.Sprintf(`{"client_message_id":"inactive-price","text":"这道菜现在多少钱？","card_ref":{"message_id":%q,"restaurant_id":"r","food_id":"r1","variant_id":"r1-v"}}`, source.AssistantMessage)
+			stream := d.request("POST", path+"/messages", d.token, body)
+			if stream.Code != 200 || !strings.Contains(stream.Body.String(), "event: done") ||
+				strings.Contains(stream.Body.String(), "event: result") || strings.Contains(stream.Body.String(), "event: text_delta") {
+				t.Fatalf("unexpected SSE: %d %s", stream.Code, stream.Body)
+			}
+			err = <-d.runnerErrors
+			status := d.request("GET", path+"/requests/inactive-price", d.token, "")
+			var turn conversation.Turn
+			if status.Code != 200 || json.Unmarshal(status.Body.Bytes(), &turn) != nil || turn.Status != "failed" {
+				t.Fatalf("unexpected turn status: %d %s", status.Code, status.Body)
+			}
+			phase1BCheckDateGate(t, d, turn, err)
+		})
+	}
+}
+
 // AF-AT33/34: a rejected amendment and a subsequent explicit amendment are
 // distinct outcomes in the same SDK Run.
 func TestPhase1BBudgetAmendmentNeedsValidSource(t *testing.T) {

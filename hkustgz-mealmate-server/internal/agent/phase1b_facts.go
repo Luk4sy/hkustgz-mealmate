@@ -70,7 +70,7 @@ func (b *phaseBTurn) lookup(ctx context.Context, args phaseBFactArgs) (phaseBFac
 		}
 		items, lookupErr := b.dishFacts(ctx, args)
 		data, err = items, lookupErr
-		missing = click && len(items) == 0
+		missing = args.FoodID != "" && len(items) == 0
 	case "restaurants":
 		if args.Scope != "" && args.Scope != "open_now" {
 			return b.factIssue(toolNotExecuted, "invalid_fact_scope", "请选择查询所有餐厅或目前营业的餐厅。"), nil
@@ -173,14 +173,15 @@ func (b *phaseBTurn) dishFacts(ctx context.Context, args phaseBFactArgs) ([]phas
 		items = []menu.Detail{item}
 	}
 	items = slices.DeleteFunc(items, func(d menu.Detail) bool {
-		return args.RestaurantID != "" && d.RestaurantID != args.RestaurantID
+		return !d.Active || !d.RestaurantActive || d.ReviewHold ||
+			args.RestaurantID != "" && d.RestaurantID != args.RestaurantID
 	})
-	if args.VariantID != "" {
-		for i := range items {
-			items[i].Variants = slices.DeleteFunc(items[i].Variants, func(v menu.Variant) bool { return v.ID != args.VariantID })
-		}
-		items = slices.DeleteFunc(items, func(d menu.Detail) bool { return len(d.Variants) == 0 })
+	for i := range items {
+		items[i].Variants = slices.DeleteFunc(items[i].Variants, func(v menu.Variant) bool {
+			return !v.Active || args.VariantID != "" && v.ID != args.VariantID
+		})
 	}
+	items = slices.DeleteFunc(items, func(d menu.Detail) bool { return len(d.Variants) == 0 })
 	return phaseBMenuFacts(items), nil
 }
 

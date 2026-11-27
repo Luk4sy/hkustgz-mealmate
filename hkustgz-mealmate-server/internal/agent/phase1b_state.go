@@ -135,12 +135,7 @@ func (b *phaseBTurn) bindSearch(a phaseBSearch) (conversation.Phase1BMeal, time.
 	if b.bound != nil {
 		current = &b.bound.conditions
 	}
-	if scope == "new_meal" && current != nil && !slices.ContainsFunc(a.Patches, func(p phaseBPatch) bool {
-		return p.Op == "set" && (p.Field == "date" || p.Field == "meal") && p.Source.matches(b.in)
-	}) {
-		return meal, time.Time{}, "new_meal_source_required"
-	}
-	if current != nil && (scope != "new_meal" || b.bound != nil) {
+	if current != nil && scope != "new_meal" {
 		meal = *current
 		meal.Exclusions = slices.Clone(current.Exclusions)
 		meal.Seen = maps.Clone(current.Seen)
@@ -151,10 +146,6 @@ func (b *phaseBTurn) bindSearch(a phaseBSearch) (conversation.Phase1BMeal, time.
 		} else if meal.Target < 1 || meal.Target > recommendationTarget {
 			return meal, time.Time{}, "meal_version_conflict"
 		}
-	}
-	if scope == "new_meal" {
-		meal.Ref, meal.Version = "", ""
-		meal.Seen, meal.LastRestaurants, meal.ExcludedRestaurants = nil, nil, nil
 	}
 	if scope == "switch_restaurant" {
 		if len(meal.LastRestaurants) == 0 {
