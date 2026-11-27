@@ -71,33 +71,34 @@ flowchart LR
 
 ### Phase 1B 任务拆解（架构有条件批准）
 
-Phase 1B 补充以 S-T17 的轮次生命周期、S-T15 的公开引用恢复和旧 S-T12 受控协议证据为基线。架构方向已获有条件批准。冻结稿及任务授权经下一次审批后，才按以下顺序实施。旧版 A 的正式入口继续可用。
+Phase 1B 以 S-T17 轮次生命周期、S-T15 公开引用恢复及旧 S-T12 的受控协议为基线。先审阅[Design Closure 报告](../../../docs/superpowers/specs/MealMate_Phase_1B_Design_Closure_Review.md)，批准相应 `PENDING_OWNER_APPROVAL` 项并逐项授权后才实施。旧版 A 继续作为正式入口。
 
 | 任务 | 依赖 | 交付边界 | 完成依据 |
 | --- | --- | --- | --- |
-| S-T12 Phase 1B 补充 | 架构批准、S-T17、原 S-T12 受控基线 | B 单独编排，模型解析语义，Go 执行结构化 search_menu 和兼容事实/选择适配器。实现补丁与来源、独立确认边界、旧资料可信状态、回执和一次 SDK Run 的双层预算。保留受控入口。 | AF-AT31–AF-AT34、AF-AT36、AF-AT38、AF-AT42/43 的工具和协议部分。 |
-| S-T14 Phase 1B 接线 | 授权后的 S-T12 补充、S-T15、S-T17 | 终态工具内用同一 SQLite 写事务核验和提交，恢复回执返回原 SDK 循环。实现 Go 事实和模板，受控非事实自由正文，以及原轮次 COMMIT 读回。保留 A 既有发布。 | AF-AT34/35、AF-AT37–AF-AT39、AF-AT41/43。 |
-| S-T16 Phase 1B 验收 | S-T14、确认交互与非事实正文检查落地、结构化事实与选择适配通过 | 验证 Go、React 与 A/B 兼容。真实 DeepSeek 单列至少 200 个独立场景及 95% 正确率，高风险重复，四类红线零违规。验收后才切换新轮次。 | AF-AT31–AF-AT43，保留适用的旧验收及回归。 |
+| S-T12 Phase 1B 补充 | 架构批准、S-T17、原 S-T12 受控基线 | B 单独编排，模型解析语义，Go 执行结构化 search_menu 和兼容事实/选择适配器。实现精确引文、普通操作直接授权、风险确认、旧资料可信状态、工具回执和单 Run 预算。目标数量及长期偏好专用写入不越过审批范围。 | AF-AT31–AF-AT34、AF-AT36、AF-AT38、AF-AT42–AF-AT45、AF-AT47/48 的工具和协议部分。 |
+| S-T14 Phase 1B 接线 | 授权后的 S-T12 补充、S-T15、S-T17 | 终态工具内用同一 SQLite 写事务核验和提交，恢复回执返回原 SDK 循环。按获批的发布门接入非事实表达，Go 核验并渲染事实和模板，按原轮次读回 COMMIT 不确定结果。保留 A 既有发布。 | AF-AT34/35、AF-AT37–AF-AT39、AF-AT41、AF-AT43、AF-AT46/48。 |
+| S-T16 Phase 1B 验收 | S-T14、确认交互与非事实正文检查落地、结构化事实与选择适配通过 | 验证 Go、React 与 A/B 兼容。真实 DeepSeek 单列至少 200 个独立场景及 95% 正确率，高风险重复，四类红线零违规。验收后才切换新轮次。 | AF-AT31–AF-AT48，表达组和高风险复跑单独报告，保留原验收证据。 |
 
 ```mermaid
 flowchart LR
     T11["S-T11 契约与 SDK 夹具"] --> T17["S-T17 共享预算和取消"]
     T12old["S-T12 原受控验收"] --> T12b["S-T12 Phase 1B 补充"]
-    APPROVAL["冻结稿下一次审批与任务授权"] --> T12b
+    APPROVAL["Design Closure 审批与任务授权"] --> T12b
     T17 --> T12b
     T12b --> T14["S-T14 同循环核验与提交"]
     T15["S-T15 历史引用恢复"] --> T14
     T14 --> T16["S-T16 A/B 系统验收"]
-    DECISIONS["确认交互与发布门验收"] --> T16
+    DECISIONS["确认交互、可信资料与正文发布门验收"] --> T16
+    DATASET["冻结独立真实集、表达组及高风险清单"] --> T16
 ```
 
 | 需求 | 架构决定 | 验收 | 实施任务 |
 | --- | --- | --- | --- |
-| AF-R07 | AD-06、AD-08、AD-10 | AF-AT31、AF-AT32、AF-AT35、AF-AT36、AF-AT40、AF-AT42 | S-T12、S-T14、S-T16 |
-| AF-R08 | AD-06、AD-07 | AF-AT31–AF-AT34、AF-AT40、AF-AT43 | S-T12、S-T14、S-T16 |
+| AF-R07 | AD-06、AD-08、AD-10 | AF-AT31、AF-AT32、AF-AT35、AF-AT36、AF-AT40、AF-AT42、AF-AT44、AF-AT46–AF-AT48 | S-T12、S-T14、S-T16 |
+| AF-R08 | AD-06、AD-07 | AF-AT31–AF-AT34、AF-AT40、AF-AT43–AF-AT45、AF-AT47 | S-T12、S-T14、S-T16 |
 | AF-R09 | AD-08 | AF-AT36–AF-AT39 | S-T12、S-T14、S-T16 |
-| AF-R10 | AD-07、AD-09、AD-10 | AF-AT34、AF-AT35、AF-AT37、AF-AT39–AF-AT41、AF-AT43 | S-T14、S-T16 |
-| AF-R11 | AD-08、AD-10 | AF-AT38、AF-AT40、AF-AT42、AF-AT43 | S-T12、S-T16 |
+| AF-R10 | AD-07、AD-09、AD-10 | AF-AT34、AF-AT35、AF-AT37、AF-AT39–AF-AT41、AF-AT43、AF-AT46、AF-AT48 | S-T14、S-T16 |
+| AF-R11 | AD-08、AD-10 | AF-AT38、AF-AT40、AF-AT42、AF-AT43、AF-AT45、AF-AT48 | S-T12、S-T16 |
 
 详见 [Phase 1B 后端 Spec](spec.md#phase-1b-架构冻结送审)、[测试设计](测试设计.md#phase-1b-验收设计)及[实施计划](../../../docs/superpowers/plans/2026-11-26-agent-foundation-phase-1.md#phase-1b-实施计划-送审)。
 
