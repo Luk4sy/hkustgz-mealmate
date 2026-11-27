@@ -1,6 +1,6 @@
 # MealMate Agent Foundation Phase 1 Implementation Plan
 
-> S-T11 已完成。V1 范围复审待批准。随后由同一开发执行者按顺序逐项获准执行。
+> Phase 1B 架构方向有条件批准。[Phase 1B 冻结稿实施计划](#phase-1b-实施计划-送审)已纳入负责人决定。既有已验收工作保留，S-T12 补充与 S-T14 等待下一次审批和逐项授权。
 
 **目标**　让 DeepSeek 根据结构化菜单结果决定再查、澄清或为单个学生选菜，由 Go 复核事实并原子发布，同时保留历史卡片重试所需的原引用。
 
@@ -11,6 +11,8 @@
 **规范**　[共享 Spec](../../specs/开发-spec.md) · [后端需求与协议](../../../hkustgz-mealmate-server/specs/design/spec.md) · [存储边界](../../../hkustgz-mealmate-server/specs/design/data-model.md) · [任务拆解](../../../hkustgz-mealmate-server/specs/design/tasks.md) · [验收编号](../../../hkustgz-mealmate-server/specs/design/测试设计.md) · [Web Spec](../../../hkustgz-mealmate-web/specs/design/spec.md)。
 
 **决策来源**　[原菜单条件设计](../specs/2026-11-22-meal-intent-design.md) · [换批设计](../specs/2026-11-23-next-batch-design.md) · [多轮会话设计](../specs/2026-11-24-multiturn-meal-agent-design.md) · [校园用餐设计](../specs/2026-11-24-campus-dining-agent-design.md) · [现有 DeepSeek 实施记录](2026-11-25-deepseek-dialogue.md)。当前开发边界按 [AGENTS.md](../../../AGENTS.md)、[协作规范](../../AI协作规范.md) 和 [开发分工](../../开发分工.md) 执行。本计划仅供审批。
+
+> 下列原 Phase 1 章节保留审批依据与已验收证据。Phase 1B 目标的实施步骤及入口限制见本计划末尾。
 
 ## 负责人审批记录
 
@@ -44,7 +46,7 @@ S-T11 已用本地模拟供应商刻画 SDK v1.11.2。串行模式下，同一�
 - 分页或账号切换后，重试按钮只能使用相同 `request_id` 的原用户消息，见 S-T15、AF-AT15/17。
 - 临近提交时若出现 deadline、服务停止或仅浏览器断线，需核对三种结果，见 S-T17、AF-AT21/23。
 
-## 任务顺序与依赖
+## 原任务顺序与依赖
 
 ```mermaid
 flowchart TD
@@ -158,7 +160,7 @@ COMMIT 任一返回错误都按保守路径处理。用同一独立的有界收�
 
 **负责人验收**　2026-11-26 通过。见 [Phase 1 验收记录](2026-11-26-agent-foundation-phase-1-acceptance.md)。
 
-### S-T14 · 最终核验与持久化后发布
+### S-T14 · 原阶段拟案（未实施）
 
 **现状与文件**　[menu_turn.go](../../../hkustgz-mealmate-server/internal/agent/menu_turn.go) 的 `verifySelection` 能复查普通推荐。旧预算备选与 `dialog.go:NewDialogue` 的打烊项追加使用不同读取时点。[menu/search.go](../../../hkustgz-mealmate-server/internal/menu/search.go) 的 `personalSearch` 和 `searchOpen` 已能传同一事务、过滤本人反馈，但现有返回无法区分被筛掉的未知事实和确认不合格。`recommend.go` 的 `answer`、`buildCard`、`addSources` 可复用。[HTTP 消息出口](../../../hkustgz-mealmate-server/internal/platform/httpserver/messages.go) 已具备从提交结果补 `text_delta` 的路径。涉及 `internal/menu/{search,search_test}.go`、`internal/agent/{menu_turn,dialog,recommend,dialog_reply}.go`、新 `menu_verify_test.go`、`internal/platform/httpserver/{messages,lifecycle_test,dialogue_test}.go`。获准切换时才改 `cmd/server/main.go` 或该文件使用的现有 `NewDeepSeekDialogue` 装配。
 
@@ -201,3 +203,63 @@ COMMIT 任一返回错误都按保守路径处理。用同一独立的有界收�
 | **P3 · 旧历史与 V1 切换**　后端数据模型及共享 §6 | 先验证历史可读及原编号重放，再启用单人写入。保留既有字段和旧运行入口，线上数据范围在切换前另行盘点。 |
 | **P4 · 旧专项设计与二轮 Spec 的期望差异**　多轮设计「本餐条件何时改变」与后端 AF-R02 | 历史设计把明确忌口但无逐菜依据写为零结果。新 `search_menu` 计划按二轮 Spec 用 `needs_clarification`/公开 `clarification` 说明无法核实。旧事实工具回归保持现有结果；负责人已确认此结果变化。 |
 | **交付基线与运行证据** | 两个工作区已存在未提交实现，要在实施开始前锁定审核所依据的版本。保留已归属文件，先核对新增工作和既有差异。SQLite busy、供应商流异常、JSON 模式下继续工具等边界用回环模拟及真实模型分别验证。回归失败时依据任务边界回退，不自动更改生产 journal 或重写正式 API。 |
+
+<a id="phase-1b-实施计划-送审"></a>
+
+## Phase 1B 实施计划（冻结稿）
+
+基线 `dev/jingxu@edc3c700c0ef`。新设计见 [Phase 1B 后端 Spec](../../../hkustgz-mealmate-server/specs/design/spec.md#phase-1b-架构冻结送审)。S-T12 原受控验收、S-T15 和 S-T17 已有记录继续有效。以下落实 AF-B-D01–AF-B-D04 已批准的决策。S-T12 补充与 S-T14 接线等候下一次审批及任务授权，A 保持正式入口。
+
+B 拟采用原生终态工具，复核拒绝能由 SDK 在同一调用中正常回填。继续使用自由终态 JSON 会先停止 SDK，恢复只能依赖当前未验证的注入能力或另起循环。使用外层重开 Runner 的方式虽可复用 A 的重选代码，但不符合 Phase 1B 的唯一循环约束。
+
+### 当前调用链审计
+
+正式启动 `cmd/server.run → NewDeepSeekDialogue → NewModelMenu → NewDialogue` 为 A。当前受控 B 为 `NewPhase1Dialogue → newDialogue → loadDialogContext/prepareResume → runMenuAttempt → modelTurn.attempt → runDialogLoop → Runner.Run`。其 `search_menu` 已给出结构化候选，推荐和空集提议仍以 `errMenuPublicationPending` 结束。下表的处理均针对 B；既有 A 的实现和语义回归继续保留。
+
+| 当前 B 可触达的行为与代码 | 当前影响 | 处理 |
+| --- | --- | --- |
+| `dialog.go:newDialogue` 用 `phaseOneDish.MatchString(in.Text)` 设置目标。 `phase_menu_conditions.go:phaseGroupRequest/phaseEvidence` 匹配多人、总预算、单份及选餐动作。 | Go 再决定模型本应理解的份数和意图，已有“总预算”误判反例。 | **迁移到 LLM。** Go 只校验单学生范围和结构化 `target_count`。 |
+| `phase_menu_conditions.go:phaseEvidence/bindPhaseSearch`、`menu_args.go` 用原话提取餐次、类别、中文金额及忌口，处理排除段和优先级，再与模型参数对照。 | 语序、措辞和词表会改变甚至拒绝同样的结构化输入。 | **迁移到 LLM。** 保留十进制金额精确转分、日期及枚举格式、来源字节与状态版本核验。结构化字面值可用于 SQL。 |
+| `dialog_context.go:isNextBatch/explicitNewMeal/remainingSpeech/verifiedSpeech/partialSpeech/mixedMealLimits/pendingSpeech/finish` 与 `meal_followup.go:switchConditions`。`bindPhaseSearch` 在换批委托旧 `bindSearch`。 | Go 从“还是、换一批、明天”等词判定是否换餐、移除未解决的条件或写入状态。换批之前就改变了工具参数 schema。 | **删除 B 的语义调用。** 以 `scope`、显式补丁和版本选择，换批按存储的 food ID 去重。保存、撤销、继承都走结构化状态机。 |
+| `dialog.go:attempt` 中 `menuTurn/phaseEvidence`、`bindPhaseSearch` 的预执行与预置澄清。 | Go 以意图分类决定启用哪套模型输出协议，可能抢先选择业务澄清。 | **删除。** B 所有终态统一进入原生 `finalize_turn`。Go 按当前证据登记 issue，模型选择澄清。 |
+| `resume.go:prepareResume` 从固定短语识别询问及确认，跨会话读取并直接改变本轮条件。 | 在模型之前决定续餐，纯文本匹配兼任授权。 | **改为结构化校验。** 模型提议续接，读取及确认遵守所属账号、来源、版本、作用域和有效期。Go 不匹配「确认沿用」。 |
+| `dialog.go:attempt` 用 `chooseCommand` 动态只注册选择工具，模型未调用时外层直接写入；`choice.go:chooseCard` 用 `factPositions` 再解读序号。 | 模型的其它动作可能被挡住或被 Go 代执行，写入意图凭关键词判断。 | **迁移到 LLM，写入改为结构化校验。** 选目标以后按已归属展示顺序、规格关系和有效确认判定，成功写入同终态事务。 |
+| `dialog.go` 的 `lookup_fact` callback 在 `d.searched/resumed/retry/toolErr` 后拒绝，并在外层按 `venueListCount/cardPriceQuestion` 兜底主动查。 | 合法的先搜索再查事实可能被否决，Go 可把普通回复转换成其它动作。 | **删除语义否决及兜底。** 允许合法只读工具在同 loop 顺序调用，错误用结构化反馈。保留真正技术错误和先决条件守卫。 |
+| `dialog_facts.go:dialogFacts/referencedFact/currentCardReply/wholeFactName/factPositions/hoursDate/previousFact`，`meal_followup.go:lookupFollowup`，`restaurant_facts.go:restaurantFacts/addRestaurantAdvice`，`venue_compare.go:compareVenues`。 | 因原话关键词否决实体、重选历史价或现价、解读序号和日期、拆分复合询价、选择位置/加项/比价/餐厅建议。事实工具依赖同一套原话判定。 | **迁移到 LLM。** 事实适配器以结构化实体、日期、时效、范围和已归属引用执行。保留 SQL 实体消歧、卡片关系、差价与加项金额计算、真实来源及安全渲染。 |
+| `dialog_reply.go:asksDietaryFit/needsDietaryEvidence/directReplyOK/requiresGrounding/dietaryReply`。 | Go 可根据用户或模型文字在工具前后生成自己的动作，还通过词表识别无依据断言。 | **移除 B 对用户原话的二次语义判断。** 事实判断依赖结构化过敏约束和核验证据，澄清由模型选 Go 模板。非事实自由表达经独立的正文发布检查。 |
+| `menu/search.go:ReadCandidateProfile` 认定精确自由文本「无忌口」。`phase_menu.go:phaseCandidates` 和 `menu_turn.go:lacksMeatLabel` 根据候选名称/标签处理肉类或相近菜。 | 前者是用户资料自然语言判断，后者是菜单侧数据分类。两者语义来源不同。 | 资料分支**迁移到受信结构化状态**，旧文本不当安全凭据。菜品侧只**保留**已有可追溯标签、字面匹配及明确允许的备选计算，不从用户话语推断标签。 |
+| `loadDialogContext/prompt`、`dialogueHistory.GenerateContent`、`LatestRecommendation/LatestDisplayedMenu`。 | 读取按账号、会话加约束，载入公开历史与卡片快照。 | **保留**归属、生命周期、冻结快照、上下文窗口和模型原角色。B 不从历史话语恢复确定的结构化授权，不使用生成内容作查证证据。 |
+| `phase_menu.go:searchMenu/phaseToolResult/validateProposal` 与 `menu_protocol.go`。 | 查询已能把实际候选回填，但终态校验在 SDK 停止后，今日 B 推荐无法发布。 | **改为结构化校验。** 保留确定空集与证据缺口、严格解码及查询归属。拒绝、纠正及过期回执在 SDK 运行中反馈，终态工具负责核验和提交。 |
+| `provider.go:phaseMenuModel/deepSeekRequest`。 | 包装器在菜单对话限制混合输出，且菜单回执后切换供应商 JSON 输出模式。这里没有再起模型循环。 | **保留**结构类型、单工具信封限制与自然向 SDK 转发，**移除 B** 的终态 JSON 强制。A 继续使用已有 provider 行为。 |
+| `dialog.go:modelTurn.run` 的重选外循环、`attempt(requireSearch)` 的递归以及 `model.go:runDialogLoop` 每次新建 Runner。 | 前两项为 A 的 SDK 外补查/重选。现有受控 B 一般只运行一次，最终核验不在循环内。源码搜索没有发现现有 B 的 tool/回调自身创建 Runner 或直接请求模型；当前模型包装逐层委托同一次生成。 | A **保留**。B **禁止**接这两个外层路径，模型回到 SDK 工具结果，测试检查唯一入口及回调调用图。 |
+| `turn_executor.go:execute` 和 `conversation/finish.go:CompleteWithMealSearch`。 | 现有成功在 Runner 返回后外部提交，事务已能原子保存状态、正文和选择，但没有复用最后核验的数据库视图。 | **保留**受理、取消、失败读回、事务写入器和幂等。B 把同事务能力接给终态工具，外层读回已提交对象。 |
+
+### SDK 能力证据及设计限制
+
+锁定版本以 `go.mod` 的 `trpc.group/trpc-go/trpc-agent-go v1.11.2` 和本机模块源码为依据。以下为该模块内部路径，已有可控运行证据仍见 S-T11/S-T17，本轮为源码核对。
+
+| 能力 | SDK 证据 | B 的使用 |
+| --- | --- | --- |
+| `Run`、会话与循环 | `runner/runner.go:385,530` 创建 Runner 默认内存会话，按调用建 session key。 `internal/flow/llmflow/llmflow.go:181,242,289` 持续执行 step，遇 EndInvocation、终态或无事件退出。 | 同一个 worker 发一次 Run。仅 SQLite 保存权威跨轮数据，不通过重新 Run 恢复工具。 |
+| 工具回执及回调 | `internal/flow/processor/functioncall.go:3426–3555` 展示 BeforeTool 先于执行工具，`CustomResult` 能短路实际调用，AfterTool 能替换回执。 `agent/invocation.go:1037` 提供关闭工具参数 JSON 修补的 Run 选项。标准函数工具在 `tool/function/function_tool.go`。 | 使用普通有类型回执反馈不适用或候选更新。业务回执的非成功状态不是 Go error。SDK 本身对技术错误可生成内部错误事件，B 主动终止且保留错误原因，不依靠模型自行修复数据库。 |
+| 有条件停止 | `tool/callbacks.go:116–136` 声明 `AfterToolResult.SkipSummarization`，`internal/flow/processor/functioncall.go:380–384` 收到该标记将 EndInvocation 置真。 | 仅已确认提交时动态开启，重选回执保持 false。固定工具 `WithSkipSummarization(true)` 会把可恢复结果一起截断。SDK 普通终止文本没有已验证的续跑机制，不当作终态提交。 |
+| SDK 限流与预扣 | `agent/llmagent/option.go:810–839` 的限制按 invocation。 `llmflow.go:2456` 模型入口计数；`functioncall.go:313–334` 以含 tool calls 的消息计一次迭代，不是逐个工具。 | B 在唯一一次 Run 设置 `WithMaxLLMCalls(6)` 和 `WithMaxToolIterations(4)`，分别限制 SDK 模型调用与工具迭代。S-T17 的整轮 6 次逻辑生成和 4 次工具尝试在实际执行前另行预扣，任一额度用尽后拦截下一次相应调用。每次已进回调的 `finalize_turn` 计一项工具，包括被拒和要求重选。明确不启用末次无工具总结，回调也不重建限额。串行配置无法阻止模型在同一响应附多个工具，B 的响应包装在 SDK 执行前拒绝整条非法信封。 |
+| 重试、取消和日志 | `agent/llmagent/option.go:1565` 与 `tool/retry.go` 表明 SDK 工具重试策略可选。 `model/openai/openai.go` 由供应商客户端发起 Completions 调用。现有 S-T11 刻画显示一次模型逻辑调用可能包含多次请求。 | 保持无 SDK 工具重试。运输重试单独追踪且受轮次时限。关闭额外总结与 compaction 的模型路径，避免注册带嵌套模型的工具。SDK 错误路径可记录工具参数，正式 B 诊断必须以脱敏设置验证，不存原话、密钥或私有推理。 |
+
+### S-T12 Phase 1B 补充（待单独授权）
+
+- [ ] **RED**　从正式 Handler 进入专用可控 B，先写 AF-AT31–AF-AT34、AF-AT36、AF-AT38、AF-AT42/43 的夹具。固定六种语句的结构化调用，对照入参相同却因 Go 语义规则变更的现状。脚本读取真实 SDK 工具消息决定纠正，禁止假模型绕过 SDK。记录 Runner 构造和 Run 次数、历史写入及工具计数。
+- [ ] **GREEN**　在 `internal/agent/dialog.go` 与 `model.go` 分开 B 装配与一次 SDK 执行入口，`provider.go` 只保留同次调用的校验包装。在 `phase_menu.go`、`phase_menu_conditions.go`、`menu_protocol.go` 引入冻结稿中的结构化条件、版本校验、`not_executed` 和终态工具声明。新增限制用原文和模型解释核验，放宽或撤销及已展示条件的跨会话导入需独立确认。B 单独接入当次选择，并断言选择及普通查询不写实际饮食记录或长期喜好。旧资料默认标记 `legacy_unverified`，本人的专门一次性确认或可信历史来源建立结构化状态，保留原始文本、来源和确认时间。把 B 的 SQL 及状态读写从 A 语义层下面提取。拟在 `dialog_facts.go`、`meal_followup.go`、`restaurant_facts.go`、`venue_compare.go`、`choice.go`、`resume.go` 建 B 可用的结构化适配器，既有 A 包装继续运行。未接通 S-T14 时受控入口可显示工具往返证据，不能发布事实或推荐成功。
+- [ ] **REFACTOR**　B 对用户原话保持为模型输入和来源核对，继续测试有界的非事实 `social_text` 输出。对履约状态用确定性验证，专门审计 profile 自由文本、选择、上下文指代、换餐和故障分支。运行 `go test -race -count=1 ./internal/agent ./internal/platform/httpserver` 及 A 旧用例。回滚只撤销新的 B 接线，A 工作区和旧数据可继续运行。
+
+### S-T14 Phase 1B 接线（待单独授权）
+
+- [ ] **RED**　正式路由新增 AF-AT35、AF-AT37、AF-AT39、AF-AT41 断言，覆盖同一 Runner 的重选回执、第二次变化、四次工具耗尽、伪造正文、自由非事实问候与安全澄清、SQLite 写锁与提交前取消、COMMIT 成功后的异常读回和公开状态一致。注入并发更新、读写失败、未执行回执及真空集。
+- [ ] **GREEN**　在 `internal/agent/phase_menu.go`、`recommend.go`、`internal/menu/search.go` 复用有类型的事实读取、候选筛选与渲染。 `internal/conversation/finish.go` 提供同事务内部写入能力，`internal/platform/httpserver/turn_executor.go` 将受限的提交协调器交给 B 最终工具。获取写保留权、首读取一致事实、校验引用与授权、渲染和事务提交。回滚事务后才能返回重选回执。AfterTool 以持久化结果决定正常停止。COMMIT 不确定时按原轮次 ID 读回。 `messages.go` 仅在合法 `finalize_turn` 已成功持久化时，从已提交结果发布 B 正文及终态。
+- [ ] **REFACTOR**　用默认 journal 与 WAL 演练两连接并发，重新执行 S-T17 的状态读回及断线保护测试。防止旧后置提交再次写成功。使用 `go test -race -count=1 ./...`，对照 A 的历史、SSE、选择和写入。停用 B 仅影响后续新轮次，保留旧编号定位、全量历史及已有状态。上线前需落实确认交互、旧资料策略及呈现限制。
+
+### S-T16 Phase 1B 验收及发布门
+
+- [ ] 复用原 S-T16 的 Go、React、正式 HTTP/SSE、定位、幂等及改回 A 的发布检查，加入 AF-AT31–AF-AT43。
+- [ ] 按 AF-AT40 冻结不少于 200 个独立场景，并按语义理解与动作同时正确核算至少 95%。高风险场景重复运行。硬约束、用户授权、数据隔离、公开事实零违规。记录自然表达、工具订正、恢复和延迟，可控模型契约结果和真实回归分开。
+- [ ] 核对 AF-B-D01–AF-B-D04 的实施证据。确认承载与非事实正文检查须完成评审，结构化事实、选择、输出及已知失败须通过验收，同时评估真实模型发布门。未达标时正式入口继续运行旧版 A。

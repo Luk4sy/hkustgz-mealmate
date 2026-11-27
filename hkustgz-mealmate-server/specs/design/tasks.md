@@ -37,7 +37,7 @@ S-T07 与 S-T08 验证反馈响应丢失后的读回、选择恢复重放和删�
 
 ## Agent Foundation Phase 1 任务拆解（V1 范围复审）
 
-扩展 S-T04–S-T08 与 S-T10。S-T11 已完成原契约与夹具验证。以下为单执行者顺序，范围复审合格后逐项获准执行。具体步骤见 [Implementation Plan](../../../docs/superpowers/plans/2026-11-26-agent-foundation-phase-1.md)。
+下列原 Phase 1 表保留任务编号与既有验收关系。Phase 1B 新的 S-T12、S-T14、S-T16 执行范围见下方冻结稿拆解。具体步骤见 [Implementation Plan](../../../docs/superpowers/plans/2026-11-26-agent-foundation-phase-1.md)。
 
 | 任务 | 依赖 | 工作范围与拟涉及文件 | 完成依据 |
 | --- | --- | --- | --- |
@@ -68,6 +68,38 @@ flowchart LR
 | AF-R04 | AD-03、AD-04、AD-05 | AF-AT15–AF-AT17、AF-AT21 | S-T15、S-T16、S-T17 |
 | AF-R05 | AD-01、AD-05 | AF-AT21、AF-AT23 | S-T16、S-T17 |
 | AF-R06 | AD-01、AD-02、AD-03、AD-04、AD-05 | AF-AT01、AF-AT06、AF-AT11、AF-AT13、AF-AT15–AF-AT18、AF-AT22–AF-AT25、AF-AT27–AF-AT30 | S-T11、S-T12、S-T14、S-T15、S-T16、S-T17 |
+
+### Phase 1B 任务拆解（架构有条件批准）
+
+Phase 1B 补充以 S-T17 的轮次生命周期、S-T15 的公开引用恢复和旧 S-T12 受控协议证据为基线。架构方向已获有条件批准。冻结稿及任务授权经下一次审批后，才按以下顺序实施。旧版 A 的正式入口继续可用。
+
+| 任务 | 依赖 | 交付边界 | 完成依据 |
+| --- | --- | --- | --- |
+| S-T12 Phase 1B 补充 | 架构批准、S-T17、原 S-T12 受控基线 | B 单独编排，模型解析语义，Go 执行结构化 search_menu 和兼容事实/选择适配器。实现补丁与来源、独立确认边界、旧资料可信状态、回执和一次 SDK Run 的双层预算。保留受控入口。 | AF-AT31–AF-AT34、AF-AT36、AF-AT38、AF-AT42/43 的工具和协议部分。 |
+| S-T14 Phase 1B 接线 | 授权后的 S-T12 补充、S-T15、S-T17 | 终态工具内用同一 SQLite 写事务核验和提交，恢复回执返回原 SDK 循环。实现 Go 事实和模板，受控非事实自由正文，以及原轮次 COMMIT 读回。保留 A 既有发布。 | AF-AT34/35、AF-AT37–AF-AT39、AF-AT41/43。 |
+| S-T16 Phase 1B 验收 | S-T14、确认交互与非事实正文检查落地、结构化事实与选择适配通过 | 验证 Go、React 与 A/B 兼容。真实 DeepSeek 单列至少 200 个独立场景及 95% 正确率，高风险重复，四类红线零违规。验收后才切换新轮次。 | AF-AT31–AF-AT43，保留适用的旧验收及回归。 |
+
+```mermaid
+flowchart LR
+    T11["S-T11 契约与 SDK 夹具"] --> T17["S-T17 共享预算和取消"]
+    T12old["S-T12 原受控验收"] --> T12b["S-T12 Phase 1B 补充"]
+    APPROVAL["冻结稿下一次审批与任务授权"] --> T12b
+    T17 --> T12b
+    T12b --> T14["S-T14 同循环核验与提交"]
+    T15["S-T15 历史引用恢复"] --> T14
+    T14 --> T16["S-T16 A/B 系统验收"]
+    DECISIONS["确认交互与发布门验收"] --> T16
+```
+
+| 需求 | 架构决定 | 验收 | 实施任务 |
+| --- | --- | --- | --- |
+| AF-R07 | AD-06、AD-08、AD-10 | AF-AT31、AF-AT32、AF-AT35、AF-AT36、AF-AT40、AF-AT42 | S-T12、S-T14、S-T16 |
+| AF-R08 | AD-06、AD-07 | AF-AT31–AF-AT34、AF-AT40、AF-AT43 | S-T12、S-T14、S-T16 |
+| AF-R09 | AD-08 | AF-AT36–AF-AT39 | S-T12、S-T14、S-T16 |
+| AF-R10 | AD-07、AD-09、AD-10 | AF-AT34、AF-AT35、AF-AT37、AF-AT39–AF-AT41、AF-AT43 | S-T14、S-T16 |
+| AF-R11 | AD-08、AD-10 | AF-AT38、AF-AT40、AF-AT42、AF-AT43 | S-T12、S-T16 |
+
+详见 [Phase 1B 后端 Spec](spec.md#phase-1b-架构冻结送审)、[测试设计](测试设计.md#phase-1b-验收设计)及[实施计划](../../../docs/superpowers/plans/2026-11-26-agent-foundation-phase-1.md#phase-1b-实施计划-送审)。
 
 ### V1 范围变更记录
 
