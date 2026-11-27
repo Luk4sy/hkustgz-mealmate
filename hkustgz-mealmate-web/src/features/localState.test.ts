@@ -105,3 +105,14 @@ test('auth session is cleared when it has expired', () => {
   saveAuth(storage, { username: 'alice', token: 'tok', expiresAt: future })
   assert.equal(loadAuth(storage)?.token, 'tok')
 })
+
+test('recovery keeps the source card with the original message ID', () => {
+  const storage = new MemoryStorage()
+  const record = {
+    conversationId: 'c', clientMessageId: 'm', text: '这个现在多少钱？', createdAt: 'today',
+    cardRef: { message_id: 'source', restaurant_id: 'r', food_id: 'f', variant_id: 'v' },
+  }
+  savePendingSend(storage, 'alice', record)
+  assert.deepEqual(loadPendingSend(storage, 'alice'), record)
+  assert.equal(loadPendingSend(storage, 'bob'), null)
+})

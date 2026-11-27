@@ -128,7 +128,7 @@ export function ProfilePage({
   let saveStatus: string
   if (saving) saveStatus = '正在保存…'
   else if (error) saveStatus = ''
-  else if (!savedLocally) saveStatus = '首次填写，保存后开始找餐'
+  else if (!savedLocally) saveStatus = '可保存喜好和忌口，供之后选餐时使用'
   else if (dirty) saveStatus = '有未保存的修改'
   else saveStatus = `已保存${profile.updated_at ? ` · ${new Date(profile.updated_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}`
 
@@ -137,7 +137,7 @@ export function ProfilePage({
       <header className="plain-bar">
         <span className="brand-name">MealMate</span>
         <div className="row">
-          {savedLocally ? <button type="button" className="text-button" onClick={onOpenChat}>返回对话</button> : null}
+          <button type="button" className="text-button" onClick={onOpenChat}>返回对话</button>
           <button type="button" className="text-button quiet" onClick={onLogout}>退出 {username}</button>
         </div>
       </header>

@@ -2,7 +2,7 @@ import { ProtocolError, isAbortError } from './http.ts'
 import type { HttpClient } from './http.ts'
 import { parseChatError, parseChatResult, parseTurn } from './contracts.ts'
 import { readSseEvents } from './sse.ts'
-import type { ChatError, ChatResult, Turn } from '../types/api.ts'
+import type { CardRef, ChatError, ChatResult, Turn } from '../types/api.ts'
 
 export interface Accepted {
   request_id: string
@@ -87,6 +87,7 @@ export async function submitChatMessage(options: {
   conversationId: string
   clientMessageId: string
   text: string
+  cardRef?: CardRef
   signal?: AbortSignal
   handlers?: ChatStreamHandlers
 }): Promise<ChatSubmitOutcome> {
@@ -96,7 +97,7 @@ export async function submitChatMessage(options: {
     {
       method: 'POST',
       token,
-      body: { client_message_id: clientMessageId, text },
+      body: { client_message_id: clientMessageId, text, card_ref: options.cardRef },
       signal,
       accept: 'text/event-stream, application/json',
     },

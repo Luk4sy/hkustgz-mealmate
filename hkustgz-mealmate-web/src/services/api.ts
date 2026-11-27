@@ -56,6 +56,7 @@ export interface Api {
   ): Promise<Response>
   checkHealth(signal?: AbortSignal): Promise<Response>
   searchFoods(query: FoodSearchQuery, signal?: AbortSignal): Promise<FoodSearchPage>
+  getRestaurantMenu(id: string, signal?: AbortSignal): Promise<FoodDetail[]>
   getFood(foodId: string, signal?: AbortSignal): Promise<FoodDetail>
   getFeedback(token: string, foodId: string, signal?: AbortSignal): Promise<FoodFeedback>
   putFeedback(token: string, foodId: string, value: FeedbackValue, signal?: AbortSignal): Promise<FoodFeedback>
@@ -165,6 +166,16 @@ export function createApi(http: HttpClient): Api {
 
     searchFoods(query, signal) {
       return http.json(foodSearchPath(query), { signal }, parseFoodSearchPage)
+    },
+
+    getRestaurantMenu(id, signal) {
+      return http.json(`/api/v1/restaurants/${encodeURIComponent(id)}/menu`, { signal }, value => {
+        const { items } = parseFoodSearchPage(value)
+        if ((value as {restaurant_id?: unknown}).restaurant_id !== id || items.some(food => food.restaurant_id !== id)) {
+          throw new Error('返回的菜单与所选餐厅不一致')
+        }
+        return items
+      })
     },
 
     getFood(foodId, signal) {

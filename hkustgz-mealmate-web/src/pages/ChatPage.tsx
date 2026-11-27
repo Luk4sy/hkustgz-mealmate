@@ -12,12 +12,15 @@ import { submitChatMessage } from '../services/chat.ts'
 import type { Accepted } from '../services/chat.ts'
 import { parseCards } from '../services/contracts.ts'
 import { recoverTurn } from '../features/recovery.ts'
-import { hasLiveTurn, mergeMessages } from '../features/history.ts'
+import { findRetrySource, hasLiveTurn } from '../features/history.ts'
+import { loadHistory, loadNewer } from '../features/historyLoader.ts'
+import type { PageFetcher } from '../features/historyLoader.ts'
 import { createClientMessageId } from '../features/ids.ts'
 import { describeError } from '../features/errors.ts'
 import { formatClock, formatDateTime } from '../features/format.ts'
 import { FoodActionsContext, useFoodActions } from '../features/useFoodActions.ts'
 import type {
+  CardRef,
   ChatError,
   ChatResult,
   Conversation,
@@ -57,6 +60,7 @@ interface LiveTurn {
   conversationId: string
   clientMessageId: string
   text: string
+  cardRef?: CardRef
   phase: LivePhase
   accepted: Accepted | null
   result: ChatResult | null
@@ -67,9 +71,10 @@ interface LiveTurn {
   notice: string | null
 }
 
-const PAGE_SIZE = 50
+const EMPTY_HISTORY: Message[] = []
 const MAX_TEXT = 4000
 const STARTER = '午饭 15 元以内吃面'
+const UNREADABLE_NOTE = '这条消息的部分内容无法识别，只显示了可读的正文。'
 
 function isBlockingPhase(phase: LivePhase): boolean {
   return phase === 'submitting' || phase === 'streaming' || phase === 'recovering' || phase === 'unconfirmed'
@@ -164,13 +169,14 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
   const [conversationsError, setConversationsError] = useState<string | null>(null)
   const [conversationsAttempt, setConversationsAttempt] = useState(0)
   const [creating, setCreating] = useState(false)
-  const [messages, setMessages] = useState<Message[]>([])
-  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [history, setHistory] = useState<{ conversationId: string; items: Message[] } | null>(null)
+  const messages = history && history.conversationId === activeId ? history.items : EMPTY_HISTORY
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [historyAttempt, setHistoryAttempt] = useState(0)
-  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [historyProgress, setHistoryProgress] = useState(0)
   const [input, setInput] = useState('')
+  const [reference, setReference] = useState<{ ref: CardRef; name: string } | null>(null)
   const [live, setLive] = useState<LiveTurn | null>(null)
   const [processByRequest, setProcessByRequest] = useState<Record<string, string[]>>({})
   const [notice, setNotice] = useState<string | null>(null)
@@ -188,6 +194,13 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
   const sendInFlightRef = useRef(false)
   const requestIdByClientRef = useRef<Record<string, string>>({})
   const messageListRef = useRef<HTMLDivElement | null>(null)
+  const historyRef = useRef(history)
+  historyRef.current = history
+
+  /** History pages run oldest → newest (§5.1); callers follow the cursor to the end. */
+  function pagesOf(conversationId: string, signal?: AbortSignal): PageFetcher {
+    return (cursor, limit) => api.listMessages(token, conversationId, { limit, cursor }, signal)
+  }
 
   useEffect(() => {
     mountedRef.current = true
@@ -232,8 +245,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
 
   useEffect(() => {
     if (!activeId) {
-      setMessages([])
-      setNextCursor(null)
+      setHistory(null)
       setHistoryLoading(false)
       setHistoryError(null)
       return
@@ -243,14 +255,18 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     historySeqRef.current = seq
     setHistoryLoading(true)
     setHistoryError(null)
-    setMessages([])
-    setNextCursor(null)
-    api.listMessages(token, activeId, { limit: PAGE_SIZE }, controller.signal)
-      .then((page) => {
+    setHistory(null)
+    setHistoryProgress(0)
+    loadHistory(pagesOf(activeId, controller.signal), {
+      onProgress: (count) => {
+        if (!controller.signal.aborted && seq === historySeqRef.current) setHistoryProgress(count)
+      },
+    })
+      .then((loaded) => {
         if (controller.signal.aborted || seq !== historySeqRef.current) return
-        setMessages(page.items)
-        setNextCursor(page.next_cursor)
+        setHistory({ conversationId: activeId, items: loaded.items })
         setHistoryLoading(false)
+        noteDropped(loaded)
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || seq !== historySeqRef.current) return
@@ -331,6 +347,10 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     setPending((current) => (current?.clientMessageId === record.clientMessageId ? null : current))
   }
 
+  function noteDropped(page: { dropped?: number }): void {
+    if (page.dropped) setNotice(`有 ${page.dropped} 条历史消息缺少编号，无法显示。`)
+  }
+
   function recoveryNote(reason: 'not_found' | 'query_failed' | 'timeout'): string {
     if (reason === 'not_found') return '服务端没有找到这条消息。你可以用原编号重试，或重新查询。'
     if (reason === 'query_failed') return '暂时无法查询服务端。请检查网络后重新查询，不要直接发送新消息。'
@@ -339,18 +359,23 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
 
   async function refreshAfterTerminal(conversationId: string, clientMessageId: string): Promise<void> {
     try {
-      const page = await api.listMessages(token, conversationId, { limit: PAGE_SIZE })
+      // Only messages after the last settled one are re-read (see refreshAnchor).
+      const prior = historyRef.current
+      const shown = activeIdRef.current === conversationId && prior?.conversationId === conversationId
+        ? prior.items : EMPTY_HISTORY
+      const update = await loadNewer(pagesOf(conversationId), shown)
       if (!mountedRef.current) return
       if (activeIdRef.current === conversationId) {
-        setMessages((current) => mergeMessages(current, page.items))
+        setHistory((current) => ({
+          conversationId,
+          items: update.apply(current?.conversationId === conversationId ? current.items : EMPTY_HISTORY),
+        }))
+        noteDropped(update)
         setHistoryError(null)
       }
-      const found = page.items.some((message) => message.client_message_id === clientMessageId)
+      const found = update.apply(shown).some((message) => message.client_message_id === clientMessageId)
       if (found) {
         setLive((current) => (current?.clientMessageId === clientMessageId ? null : current))
-        if (activeIdRef.current === conversationId) {
-          setNextCursor((current) => current ?? page.next_cursor)
-        }
       } else {
         setLive((current) => (current?.clientMessageId === clientMessageId
           ? { ...current, notice: '服务端已结束处理，正在等待历史更新。' }
@@ -385,6 +410,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
         conversationId: record.conversationId,
         clientMessageId: record.clientMessageId,
         text: record.text,
+        cardRef: record.cardRef,
         phase: 'recovering',
         accepted: null,
         result: null,
@@ -461,7 +487,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     }
   }
 
-  async function sendMessage(text: string, existing?: PendingSend): Promise<void> {
+  async function sendMessage(text: string, existing?: PendingSend, cardRef?: CardRef): Promise<void> {
     if (!storage) {
       setNotice('浏览器本地存储不可用，无法安全保存待确认消息，因此暂时不能发送。')
       return
@@ -489,6 +515,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
       record = {
         conversationId,
         clientMessageId: createClientMessageId(),
+        cardRef,
         text,
         createdAt: new Date().toISOString(),
       }
@@ -506,6 +533,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
       conversationId: record.conversationId,
       clientMessageId: record.clientMessageId,
       text: record.text,
+      cardRef: record.cardRef,
       phase: 'submitting',
       accepted: null,
       result: null,
@@ -527,11 +555,13 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
         conversationId: record.conversationId,
         clientMessageId: record.clientMessageId,
         text: record.text,
+        cardRef: record.cardRef,
         signal: controller.signal,
         handlers: {
           onAccepted: (accepted) => {
             requestIdByClientRef.current[record.clientMessageId] = accepted.request_id
             updateLive(record.clientMessageId, { phase: 'streaming', accepted })
+            setReference(null)
             setInput((current) => (current === record.text ? '' : current))
           },
           onProgress: (step) => appendProcessStep(record.clientMessageId, step),
@@ -651,6 +681,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     activeIdRef.current = conversationId
     setActiveId(conversationId)
     setInput('')
+    setReference(null)
     setNotice(null)
   }
 
@@ -665,6 +696,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
       activeIdRef.current = conversation.conversation_id
       setActiveId(conversation.conversation_id)
       setInput('')
+      setReference(null)
       if (storage) saveConversationId(storage, username, conversation.conversation_id)
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -682,11 +714,11 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     setRefreshing(true)
     setNotice(null)
     try {
-      const page = await api.listMessages(token, activeId, { limit: PAGE_SIZE })
-      if (activeIdRef.current !== activeId) return
-      setMessages(page.items)
-      setNextCursor(page.next_cursor)
+      const loaded = await loadHistory(pagesOf(activeId))
+      if (!mountedRef.current || activeIdRef.current !== activeId) return
+      setHistory({ conversationId: activeId, items: loaded.items })
       setHistoryError(null)
+      noteDropped(loaded)
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         onUnauthorizedRef.current()
@@ -695,25 +727,6 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
       setNotice(`刷新历史失败：${describeError(error)}`)
     } finally {
       setRefreshing(false)
-    }
-  }
-
-  async function handleLoadOlder(): Promise<void> {
-    if (!activeId || !nextCursor || loadingOlder) return
-    setLoadingOlder(true)
-    try {
-      const page = await api.listMessages(token, activeId, { limit: PAGE_SIZE, cursor: nextCursor })
-      if (activeIdRef.current !== activeId) return
-      setMessages((current) => mergeMessages(page.items, current))
-      setNextCursor(page.next_cursor)
-    } catch (error) {
-      if (error instanceof UnauthorizedError) {
-        onUnauthorizedRef.current()
-        return
-      }
-      setNotice(`加载更早消息失败：${describeError(error)}`)
-    } finally {
-      setLoadingOlder(false)
     }
   }
 
@@ -729,28 +742,29 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
   function retryNew(): void {
     const current = liveRef.current
     if (!current) return
-    void sendMessage(current.text)
+    void sendMessage(current.text, undefined, current.cardRef)
   }
 
-  function retryHistoryMessage(index: number): void {
-    for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-      if (messages[cursor]?.role === 'user') {
-        void sendMessage(messages[cursor].text)
-        return
-      }
+  function retryHistoryMessage(failed: Message): void {
+    if (!mountedRef.current || !activeId || activeIdRef.current !== activeId || history?.conversationId !== activeId) return
+    const source = findRetrySource(history.items, failed)
+    if (!source) {
+      setNotice('无法读取原消息或卡片引用，消息未发送。请刷新历史后再试。')
+      return
     }
+    void sendMessage(source.text, undefined, source.card_ref)
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     if (!canSend) return
-    void sendMessage(input)
+    void sendMessage(input, undefined, reference?.ref)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && canSend) {
       event.preventDefault()
-      void sendMessage(input)
+      void sendMessage(input, undefined, reference?.ref)
     }
   }
 
@@ -785,7 +799,14 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
     void sendMessage(text)
   }
 
+  function askCard(ref: CardRef, name: string) {
+    if (blocking) return
+    setReference({ref, name})
+    composerRef.current?.focus()
+  }
+
   function applyStarter(): void {
+    setReference(null)
     setInput(STARTER)
     window.requestAnimationFrame(() => {
       const element = composerRef.current
@@ -973,17 +994,12 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                   </button>
                 </div>
               ) : null}
-              {historyLoading ? <p className="muted center" role="status">正在加载历史…</p> : null}
+              {historyLoading ? <p className="muted center" role="status">正在加载历史…{historyProgress > 0 ? `（已读 ${historyProgress} 条）` : ''}</p> : null}
               {historyError ? (
                 <div className="alert" role="alert">
                   <p>{historyError}</p>
                   <button type="button" className="button secondary small" onClick={() => setHistoryAttempt((value) => value + 1)}>重新加载</button>
                 </div>
-              ) : null}
-              {!historyLoading && !historyError && nextCursor ? (
-                <button type="button" className="button secondary small center" onClick={() => void handleLoadOlder()} disabled={loadingOlder}>
-                  {loadingOlder ? '加载中…' : '加载更早消息'}
-                </button>
               ) : null}
               {activeId && !historyLoading && !historyError && messages.length === 0 && !liveForActive ? (
                 <div className="empty">
@@ -994,13 +1010,14 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                 </div>
               ) : null}
 
-              {messages.map((message, index) => {
+              {messages.map((message) => {
                 if (liveLinkedRequestId && message.role === 'assistant' && message.status === 'pending'
                   && message.request_id === liveLinkedRequestId) return null
                 if (message.role === 'user') {
                   return (
                     <article key={message.message_id} className="turn user">
                       <p className="bubble">{message.text}</p>
+                      {message.unreadable ? <p className="micro-status warn">{UNREADABLE_NOTE}</p> : null}
                       <time className="stamp" dateTime={message.created_at}>{formatClock(message.created_at)}</time>
                     </article>
                   )
@@ -1009,12 +1026,13 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                   <article key={message.message_id} className="turn assistant">
                     <ProcessPanel steps={message.request_id ? processByRequest[message.request_id] ?? [] : []} live={false} />
                     {message.result ? (
-                      <ResultView result={message.result} messageId={message.message_id} />
+                      <ResultView api={api} onAsk={askCard} result={message.result} messageId={message.message_id} />
                     ) : message.text ? <p className="reply-text">{message.text}</p> : null}
+                    {message.unreadable ? <p className="micro-status warn">{UNREADABLE_NOTE}</p> : null}
                     {message.error ? <ErrorView error={message.error} /> : null}
                     {message.status === 'pending' ? <p className="muted small" role="status">正在处理…</p> : null}
                     {message.status === 'failed' && message.error?.retryable && !blocking ? (
-                      <button type="button" className="button secondary small" onClick={() => retryHistoryMessage(index)}>再试一次</button>
+                      <button type="button" className="button secondary small" onClick={() => retryHistoryMessage(message)}>再试一次</button>
                     ) : null}
                     <time className="stamp" dateTime={message.created_at}>{formatClock(message.created_at)}</time>
                   </article>
@@ -1037,7 +1055,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                     ) : null}
                     <ProcessPanel steps={liveForActive.processSteps} live={liveForActive.phase === 'streaming' && !liveForActive.result} />
                     {liveForActive.result ? (
-                      <ResultView result={liveForActive.result} messageId={liveForActive.accepted?.assistant_message_id ?? null} />
+                      <ResultView api={api} onAsk={askCard} result={liveForActive.result} messageId={liveForActive.accepted?.assistant_message_id ?? null} />
                     ) : liveForActive.draftText ? <p className="reply-text streaming">{liveForActive.draftText}</p> : null}
                     {liveForActive.error ? <ErrorView error={liveForActive.error} /> : null}
                     {liveForActive.notice ? (
@@ -1087,6 +1105,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                   <button type="button" className="chip-button" disabled={blocking || storage === null} onClick={() => sendQuick('换一批')}>换一批</button>
                 </div>
               ) : null}
+              {reference && <div className="quick">正在问「{reference.name}」 <button className="text-button" type="button" onClick={() => setReference(null)}>取消引用</button></div>}
               <div className="composer-box">
                 <label className="sr-only" htmlFor="composer-input">消息内容</label>
                 <textarea
@@ -1097,7 +1116,7 @@ export function ChatPage({ api, http, token, username, storage, onUnauthorized, 
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="说说时段、预算和想吃的"
+                  placeholder={reference ? "想问这道菜什么？" : "今天想吃什么？"}
                   aria-describedby="composer-help"
                   enterKeyHint="send"
                 />

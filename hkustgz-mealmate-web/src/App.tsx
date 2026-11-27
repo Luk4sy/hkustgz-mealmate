@@ -53,7 +53,6 @@ export function App(): React.JSX.Element {
         if (controller.signal.aborted) return
         setProfile(value)
         setProfileLoading(false)
-        if (!value.profile_complete) setPage('profile')
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
@@ -120,7 +119,7 @@ export function App(): React.JSX.Element {
   if (!auth || !profile) {
     return <LoginPage api={api} http={http} onAuthenticated={handleAuthenticated} notice={notice} />
   }
-  if (page === 'profile' || !profile.profile_complete) {
+  if (page === 'profile') {
     return (
       <ProfilePage
         key={`${auth.username}:${profile.updated_at ?? 'new'}`}

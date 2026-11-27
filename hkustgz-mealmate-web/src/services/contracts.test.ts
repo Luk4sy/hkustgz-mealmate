@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   parseMessage,
+  parseChatResult,
   parseProfile,
   parseTurn,
 } from './contracts.ts'
@@ -113,4 +114,32 @@ test('foodSearchPath encodes keyword, budget and timezone offset', async () => {
   assert.equal(params.get('q'), ' 饭')
   assert.equal(params.get('at'), '2026-11-23T18:00:00+08:00')
   assert.equal(new URL(foodSearchPath({ budgetYuan: '5' }), 'http://x').searchParams.has('q'), false)
+})
+
+test('chat preserves restaurant previews and a committed choice receipt', () => {
+  const choice = { choice_id: 'c', client_choice_id: 'chat-1', food_id: 'f', variant_id: 'v', created_at: 'today' }
+  const restaurant = { restaurant_id: 'r', restaurant_name: '面馆', opening_status: 'closed', location: null, closes_at: null, categories: ['面'], preview: [], sources: [] }
+  const result = parseChatResult({kind:'answer',text:'已选择',partial:false,cards:[],alternatives:[],warnings:[],sources:[],restaurant_cards:[restaurant],choice})
+  assert.deepEqual(result.choice, choice)
+  assert.deepEqual(result.restaurant_cards, [restaurant])
+})
+
+test('history reads the original reference and rejects a malformed reference', () => {
+  const item = {
+    message_id: 'user-1', role: 'user', created_at: '2026-11-26T12:00:00Z',
+    status: 'completed', text: '这个多少钱？', request_id: 'req-1',
+    client_message_id: 'old-1', result: null, error: null,
+  }
+  const ref = { message_id: 'old-assistant', restaurant_id: 'old-store', food_id: 'food-1', variant_id: 'small' }
+  assert.deepEqual(parseMessage({ ...item, card_ref: ref }).card_ref, ref)
+  assert.equal(Object.hasOwn(parseMessage(item), 'card_ref'), false)
+  assert.throws(() => parseMessage({ ...item, card_ref: { ...ref, food_id: undefined } }), ProtocolError)
+  assert.throws(() => parseMessage({ ...item, card_ref: { ...ref, restaurant_id: ' ' } }), ProtocolError)
+  // Go omits the field (omitempty). null is off-contract: keep the message
+  // readable, record that its reference is unknown, and never invent one.
+  const offContract = parseMessage({ ...item, card_ref: null })
+  assert.equal(Object.hasOwn(offContract, 'card_ref'), false)
+  assert.equal(offContract.card_ref_unknown, true)
+  assert.equal(parseMessage(item).card_ref_unknown, undefined)
+  assert.equal(parseMessage({ ...item, role: 'assistant', card_ref: null }).card_ref_unknown, undefined)
 })

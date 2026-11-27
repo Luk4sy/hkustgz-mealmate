@@ -199,3 +199,45 @@ test('submitChatMessage propagates 401 so the page can restore identity first', 
     text: '你好',
   }), (error: unknown) => error instanceof UnauthorizedError)
 })
+
+test('a contextual question sends the source message and serving together', async () => {
+  const cardRef = {message_id:'old', restaurant_id:'r', food_id:'f', variant_id:'v'}
+  const http = new HttpClient({fetchImpl: async (_url, init) => {
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      client_message_id:'cm_1', text:'这个现在多少钱？', card_ref:cardRef,
+    })
+    return Response.json(turn)
+  }})
+  const response = await submitChatMessage({http, token:'tok', conversationId:'c', clientMessageId:'cm_1', text:'这个现在多少钱？', cardRef})
+  assert.equal(response.transport,'json')
+})
+
+test('history retry posts the original reference and text under a new client id', async () => {
+  const { parseMessagePage } = await import('./contracts.ts')
+  const { findRetrySource } = await import('../features/history.ts')
+  const { createClientMessageId } = await import('../features/ids.ts')
+  const common = { created_at: '2026-11-26T12:00:00Z', result: null }
+  const oldRef = { message_id: 'old-card-message', restaurant_id: 'first-store', food_id: 'first-food', variant_id: 'first-small' }
+  const { items } = parseMessagePage({
+    items: [
+      { ...common, message_id: 'old-user', role: 'user', status: 'completed', text: '这个多少钱？', request_id: 'r1', client_message_id: 'old-id', card_ref: oldRef, error: null },
+      { ...common, message_id: 'nearby-user', role: 'user', status: 'completed', text: '新卡', request_id: 'r2', client_message_id: 'other-id', error: null },
+      { ...common, message_id: 'old-assistant', role: 'assistant', status: 'failed', text: '', request_id: 'r1', client_message_id: 'old-id', error: { code: 'agent_unavailable', message: '稍后重试', retryable: true } },
+    ],
+    next_cursor: null,
+  })
+  const source = findRetrySource(items, items[2])
+  assert.ok(source)
+  const clientMessageId = createClientMessageId()
+  assert.notEqual(clientMessageId, 'old-id')
+  let sent = 0
+  const http = new HttpClient({ fetchImpl: async (_input, init) => {
+    sent++
+    assert.deepEqual(JSON.parse(String(init?.body)), { client_message_id: clientMessageId, text: '这个多少钱？', card_ref: oldRef })
+    return new Response(JSON.stringify({ ...turn, client_message_id: clientMessageId }), {
+      headers: { 'Content-Type': 'application/json' },
+    })
+  } })
+  await submitChatMessage({ http, token: 'tok', conversationId: 'c1', clientMessageId, text: source.text, cardRef: source.card_ref })
+  assert.equal(sent, 1)
+})

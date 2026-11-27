@@ -2,6 +2,8 @@ import { ProtocolError } from './http.ts'
 import type {
   AuthResponse,
   Card,
+  CardRef,
+  RestaurantCard,
   ChatError,
   ChatResult,
   Conversation,
@@ -116,19 +118,96 @@ export function parseChatError(value: unknown): ChatError {
   }
 }
 
+function parseRestaurant(value: unknown): RestaurantCard {
+  const r = record(value, '餐厅卡')
+  const status = r.opening_status
+  return {
+    restaurant_id: stringField(r, 'restaurant_id', '餐厅卡'),
+    restaurant_name: stringField(r, 'restaurant_name', '餐厅卡'),
+    opening_status: status === 'open' || status === 'closed' ? status : 'unknown',
+    location: optionalText(r.location),
+    closes_at: optionalText(r.closes_at),
+    categories: textList(r.categories),
+    preview: parseCards(Array.isArray(r.preview) ? r.preview : []),
+    sources: parseSources(Array.isArray(r.sources) ? r.sources : []),
+  }
+}
+
+/** A list the shared spec sends as []; null is read as an empty list (§3). */
+function listOrNull(obj: JSONRecord, key: string, label: string): unknown[] {
+  return obj[key] === null ? [] : arrayField(obj, key, label)
+}
+
+/** Additive restaurant cards: null means absent and an unreadable card is skipped. */
+function optionalRestaurants(value: unknown): RestaurantCard[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const cards: RestaurantCard[] = []
+  for (const item of value) {
+    try {
+      cards.push(parseRestaurant(item))
+    } catch {
+      // Keep the rest of the reply readable.
+    }
+  }
+  return cards
+}
+
+/** Additive choice receipt: null or an incomplete receipt is treated as absent. */
+function optionalChoice(value: unknown): MealChoice | undefined {
+  if (value === null || value === undefined) return undefined
+  try {
+    return parseMealChoice(value)
+  } catch {
+    return undefined
+  }
+}
+
 export function parseChatResult(value: unknown): ChatResult {
   const obj = record(value, '聊天结果')
   const kind = stringField(obj, 'kind', '聊天结果')
   if (!kind) fail('聊天结果的 kind ')
+  const restaurants = optionalRestaurants(obj.restaurant_cards)
+  const choice = optionalChoice(obj.choice)
   return {
     kind,
-    text: stringField(obj, 'text', '聊天结果'),
-    cards: arrayField(obj, 'cards', '聊天结果'),
-    alternatives: arrayField(obj, 'alternatives', '聊天结果'),
+    ...(restaurants !== undefined ? { restaurant_cards: restaurants } : {}),
+    ...(choice !== undefined ? { choice } : {}),
+    text: obj.text === null ? '' : stringField(obj, 'text', '聊天结果'),
+    cards: listOrNull(obj, 'cards', '聊天结果'),
+    alternatives: listOrNull(obj, 'alternatives', '聊天结果'),
     partial: booleanField(obj, 'partial', '聊天结果'),
-    warnings: stringArrayField(obj, 'warnings', '聊天结果'),
-    sources: arrayField(obj, 'sources', '聊天结果'),
+    warnings: obj.warnings === null ? [] : stringArrayField(obj, 'warnings', '聊天结果'),
+    sources: listOrNull(obj, 'sources', '聊天结果'),
   }
+}
+
+function parseHistoryCardRef(value: unknown): CardRef {
+  const label = '历史卡片引用'
+  const obj = record(value, label)
+  const id = (key: string): string => {
+    const v = stringField(obj, key, label)
+    if (!v.trim()) fail(`${label}的 ${key} `)
+    return v
+  }
+  const ref: CardRef = { message_id: id('message_id'), restaurant_id: id('restaurant_id') }
+  if (Object.hasOwn(obj, 'food_id')) ref.food_id = id('food_id')
+  if (Object.hasOwn(obj, 'variant_id')) {
+    if (ref.food_id === undefined) fail(label)
+    ref.variant_id = id('variant_id')
+  }
+  return ref
+}
+
+/**
+ * §5.2 / AF-R04: user messages sent with a reference carry card_ref; the Go
+ * history omits the field otherwise. null is off-contract: the message stays
+ * readable but is flagged so a retry cannot silently drop its reference.
+ * A malformed object still rejects the message (F-04 turns it into a placeholder).
+ */
+function historyReference(role: string, obj: JSONRecord): Pick<Message, 'card_ref' | 'card_ref_unknown'> {
+  if (role !== 'user' || !Object.hasOwn(obj, 'card_ref')) return {}
+  if (obj.card_ref === null) return { card_ref_unknown: true }
+  return { card_ref: parseHistoryCardRef(obj.card_ref) }
 }
 
 export function parseMessage(value: unknown): Message {
@@ -147,17 +226,54 @@ export function parseMessage(value: unknown): Message {
     text: stringField(obj, 'text', '消息'),
     request_id: nullableStringField(obj, 'request_id', '消息'),
     client_message_id: nullableStringField(obj, 'client_message_id', '消息'),
+    ...historyReference(role, obj),
     result: result ? parseChatResult(result) : null,
     error: error ? parseChatError(error) : null,
   }
 }
 
+/**
+ * Reads one history item without letting it break the page. A message whose
+ * result is unreadable keeps its envelope and text; a broken envelope with a
+ * usable ID becomes a placeholder in place. Returns null only without an ID.
+ */
+function parseHistoryItem(value: unknown): Message | null {
+  try {
+    return parseMessage(value)
+  } catch {
+    // Fall through to a placeholder that keeps the server's order and ID.
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const obj = value as JSONRecord
+  if (typeof obj.message_id !== 'string' || !obj.message_id) return null
+  const role = obj.role === 'user' ? 'user' : 'assistant'
+  const status = obj.status === 'pending' || obj.status === 'failed' ? obj.status : 'completed'
+  return {
+    message_id: obj.message_id,
+    role,
+    created_at: typeof obj.created_at === 'string' ? obj.created_at : '',
+    status,
+    text: typeof obj.text === 'string' ? obj.text : '',
+    request_id: typeof obj.request_id === 'string' ? obj.request_id : null,
+    client_message_id: typeof obj.client_message_id === 'string' ? obj.client_message_id : null,
+    result: null,
+    error: null,
+    unreadable: true,
+  }
+}
+
 export function parseMessagePage(value: unknown): MessagePage {
   const obj = record(value, '消息列表')
-  return {
-    items: arrayField(obj, 'items', '消息列表').map((item) => parseMessage(item)),
-    next_cursor: nullableStringField(obj, 'next_cursor', '消息列表'),
+  const raw = arrayField(obj, 'items', '消息列表')
+  const nextCursor = nullableStringField(obj, 'next_cursor', '消息列表')
+  const items: Message[] = []
+  let dropped = 0
+  for (const item of raw) {
+    const message = parseHistoryItem(item)
+    if (message) items.push(message)
+    else dropped += 1
   }
+  return { items, next_cursor: nextCursor, dropped }
 }
 
 export function parseTurn(value: unknown): Turn {
@@ -204,6 +320,7 @@ export function parseCard(value: unknown): Card | null {
   if (!cardId || !foodId || !variantId || !foodName) return null
   return {
     card_id: cardId,
+    ...(typeof obj.quantity === 'number' && Number.isSafeInteger(obj.quantity) && obj.quantity > 0 ? {quantity: obj.quantity} : {}),
     food_id: foodId,
     variant_id: variantId,
     restaurant_id: optionalText(obj.restaurant_id),

@@ -8,6 +8,7 @@ export interface AuthSession {
 }
 
 export interface PendingSend {
+  cardRef?: import('../types/api.ts').CardRef
   conversationId: string
   clientMessageId: string
   text: string
@@ -88,7 +89,14 @@ export function loadPendingSend(storage: StorageLike, username: string): Pending
     removeItemQuietly(storage, key)
     return null
   }
+  const ref = obj.cardRef
+  if (ref !== undefined && (typeof ref !== 'object' || ref === null
+    || !('message_id' in ref) || typeof ref.message_id !== 'string' || !ref.message_id
+    || !('restaurant_id' in ref) || typeof ref.restaurant_id !== 'string' || !ref.restaurant_id
+    || ('food_id' in ref && typeof ref.food_id !== 'string')
+    || ('variant_id' in ref && typeof ref.variant_id !== 'string'))) return null
   return {
+    ...(ref ? { cardRef: ref as PendingSend['cardRef'] } : {}),
     conversationId: obj.conversationId,
     clientMessageId: obj.clientMessageId,
     text: obj.text,

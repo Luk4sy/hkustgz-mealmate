@@ -41,7 +41,27 @@ export interface ChatError {
   retryable: boolean
 }
 
+export interface CardRef {
+  message_id: string
+  restaurant_id: string
+  food_id?: string
+  variant_id?: string
+}
+
+export interface RestaurantCard {
+  restaurant_id: string
+  restaurant_name: string
+  location: string | null
+  opening_status: 'open' | 'closed' | 'unknown'
+  closes_at: string | null
+  categories: string[]
+  preview: Card[]
+  sources: Source[]
+}
+
 export interface ChatResult {
+  restaurant_cards?: RestaurantCard[]
+  choice?: MealChoice
   kind: ResultKind
   text: string
   cards: unknown[]
@@ -61,11 +81,19 @@ export interface Message {
   client_message_id: string | null
   result: ChatResult | null
   error: ChatError | null
+  /** Present only on user messages that were sent with a reference (Go: omitempty). */
+  card_ref?: CardRef
+  /** Client-side only: card_ref arrived as null (off-contract), so the original reference is unknown. */
+  card_ref_unknown?: true
+  /** Client-side only: the server sent this message in a shape the page cannot read. */
+  unreadable?: true
 }
 
 export interface MessagePage {
   items: Message[]
   next_cursor: string | null
+  /** Client-side only: items skipped because they had no usable message_id. */
+  dropped?: number
 }
 
 export interface Turn {
@@ -84,6 +112,7 @@ export interface Health {
 }
 
 export interface Card {
+  quantity?: number
   card_id: string
   food_id: string
   variant_id: string

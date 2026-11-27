@@ -1,15 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { parseCards, parseSources } from '../services/contracts.ts'
-import type { Card, ChatResult, Source } from '../types/api.ts'
+import type { Api } from '../services/api.ts'
+import { RestaurantMenu, type AskCard } from './RestaurantMenu.tsx'
+import type { Card, ChatResult, Source, RestaurantCard } from '../types/api.ts'
 import { distinctWarnings, formatPrice, usableImageUrl } from '../features/format.ts'
 import { useFoodActionsContext } from '../features/useFoodActions.ts'
 import { ChoiceControl, FeedbackControl } from './FoodControls.tsx'
 
-export function FoodCard({ card, index, sources, messageId, muted = false }: {
+export function FoodCard({ card, index, sources, messageId, onAsk, muted = false }: {
   card: Card
   index: number
   sources: Source[]
   messageId: string | null
+  onAsk?: AskCard
   muted?: boolean
 }): React.JSX.Element {
   const actions = useFoodActionsContext()
@@ -37,6 +40,7 @@ export function FoodCard({ card, index, sources, messageId, muted = false }: {
         </div>
         <p className="dish-where">
           {card.variant_name ? <span className="dish-variant">{card.variant_name}</span> : null}
+          {card.quantity && card.quantity > 1 ? <span>{card.quantity} 份 · </span> : null}
           <span className="dish-restaurant">{card.restaurant_name ?? '餐厅未知'}</span>
         </p>
         <p className={card.location ? 'dish-location' : 'dish-location unknown'}>
@@ -49,6 +53,9 @@ export function FoodCard({ card, index, sources, messageId, muted = false }: {
           </ul>
         ) : null}
         <div className="dish-actions">
+          {onAsk && messageId && card.restaurant_id && <button className="text-button" type="button" onClick={() => {
+            onAsk({message_id: messageId, restaurant_id: card.restaurant_id!, food_id: card.food_id, variant_id: card.variant_id}, card.food_name)
+          }}>问问这道菜</button>}
           <ChoiceControl
             foodId={card.food_id}
             variantId={card.variant_id}
@@ -92,11 +99,19 @@ const KIND_LABEL: Record<string, string> = {
   no_results: '没有找到',
 }
 
-export function ResultView({ result, messageId, quickActions }: {
+export function ResultView({ api, onAsk, result, messageId, quickActions }: {
+  api: Api
+  onAsk: AskCard
   result: ChatResult
   messageId: string | null
   quickActions?: React.ReactNode
 }): React.JSX.Element {
+  const [menu, setMenu] = useState<RestaurantCard | null>(null)
+  const actions = useFoodActionsContext()
+  const refreshChoices = actions.refreshChoices
+  const receiptId = result.choice?.choice_id
+  useEffect(() => { if (receiptId) refreshChoices() }, [refreshChoices, receiptId])
+  const saved = receiptId && actions.book.confirmed.find(item => item.choiceId === receiptId)
   const cards = parseCards(result.cards)
   const alternatives = parseCards(result.alternatives)
   const sources = parseSources(result.sources)
@@ -120,7 +135,7 @@ export function ResultView({ result, messageId, quickActions }: {
       {cards.length > 0 ? (
         <ol className="menu" aria-label={`本批 ${cards.length} 道菜`}>
           {cards.map((card, i) => (
-            <FoodCard key={card.card_id} card={card} index={i} sources={sources} messageId={messageId} />
+            <FoodCard key={card.card_id} card={card} index={i} sources={sources} messageId={messageId} onAsk={onAsk} />
           ))}
         </ol>
       ) : null}
@@ -130,11 +145,20 @@ export function ResultView({ result, messageId, quickActions }: {
           <h3 className="section-label">最接近的备选 · 不完全符合条件</h3>
           <ol className="menu">
             {alternatives.map((card, i) => (
-              <FoodCard key={card.card_id} card={card} index={i} sources={sources} messageId={messageId} muted />
+              <FoodCard key={card.card_id} card={card} index={i} sources={sources} messageId={messageId} onAsk={onAsk} muted />
             ))}
           </ol>
         </section>
       ) : null}
+      {result.restaurant_cards?.map(r => <section key={r.restaurant_id} className="restaurant-result">
+        <h3>{r.restaurant_name}</h3>
+        <p>{r.location ?? '位置未记录'} · {{open:'营业中',closed:'已打烊',unknown:'营业状态未知'}[r.opening_status]}{r.closes_at && r.opening_status === 'open' && ` · ${r.closes_at} 结束营业`}</p>
+        {r.categories.length > 0 && <p>{r.categories.join(' · ')}</p>}
+        {r.preview.length > 0 && <ol className="menu">{r.preview.map((card,i) => <FoodCard key={card.card_id} card={card} index={i} sources={sources} messageId={messageId} onAsk={onAsk}/>)}</ol>}
+        <button type="button" className="text-button" onClick={() => setMenu(r)}>查看完整菜单</button>
+      </section>)}
+      {menu && <RestaurantMenu api={api} restaurant={menu} messageId={messageId} onAsk={onAsk} close={() => setMenu(null)}/>}
+      {saved && <button type="button" className="text-button" disabled={!actions.canPersist || actions.busyChoice.has(saved.foodId)} onClick={() => actions.undo(saved)}>撤销这条选择</button>}
       {quickActions}
     </div>
   )
