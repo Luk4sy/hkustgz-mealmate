@@ -37,6 +37,8 @@ S-T07 与 S-T08 验证反馈响应丢失后的读回、选择恢复重放和删�
 
 ## Agent Foundation Phase 1 任务拆解（V1 范围复审）
 
+本节保留早期任务与证据。Phase 1B 实施与发布以 Scope Revision 3 的任务表为准。
+
 下列原 Phase 1 表保留任务编号与既有验收关系。Phase 1B 新的 S-T12、S-T14、S-T16 执行范围见下方冻结稿拆解。具体步骤见 [Implementation Plan](../../../docs/superpowers/plans/2026-11-26-agent-foundation-phase-1.md)。
 
 | 任务 | 依赖 | 工作范围与拟涉及文件 | 完成依据 |
@@ -69,36 +71,47 @@ flowchart LR
 | AF-R05 | AD-01、AD-05 | AF-AT21、AF-AT23 | S-T16、S-T17 |
 | AF-R06 | AD-01、AD-02、AD-03、AD-04、AD-05 | AF-AT01、AF-AT06、AF-AT11、AF-AT13、AF-AT15–AF-AT18、AF-AT22–AF-AT25、AF-AT27–AF-AT30 | S-T11、S-T12、S-T14、S-T15、S-T16、S-T17 |
 
-### Phase 1B 任务拆解（架构有条件批准）
+### Phase 1B 任务拆解（Scope Revision 3）
 
-Phase 1B 以 S-T17 轮次生命周期、S-T15 公开引用恢复及旧 S-T12 的受控协议为基线。先审阅[Design Closure 报告](../../../docs/superpowers/specs/MealMate_Phase_1B_Design_Closure_Review.md)，批准相应 `PENDING_OWNER_APPROVAL` 项并逐项授权后才实施。旧版 A 继续作为正式入口。
+Phase 1B 以 S-T17 轮次生命周期、S-T15 公开引用恢复及旧 S-T12 的受控协议为基线。先审阅[Design Closure 报告](../../../docs/superpowers/specs/MealMate_Phase_1B_Design_Closure_Review.md)，完成 Scope Revision 3 审批及任务授权后才实施。旧版 A 继续作为正式入口。
 
 | 任务 | 依赖 | 交付边界 | 完成依据 |
 | --- | --- | --- | --- |
-| S-T12 Phase 1B 补充 | 架构批准、S-T17、原 S-T12 受控基线 | B 单独编排，模型解析语义，Go 执行结构化 search_menu 和兼容事实/选择适配器。实现精确引文、普通操作直接授权、风险确认、旧资料可信状态、工具回执和单 Run 预算。目标数量及长期偏好专用写入不越过审批范围。 | AF-AT31–AF-AT34、AF-AT36、AF-AT38、AF-AT42–AF-AT45、AF-AT47/48 的工具和协议部分。 |
-| S-T14 Phase 1B 接线 | 授权后的 S-T12 补充、S-T15、S-T17 | 终态工具内用同一 SQLite 写事务核验和提交，恢复回执返回原 SDK 循环。按获批的发布门接入非事实表达，Go 核验并渲染事实和模板，按原轮次读回 COMMIT 不确定结果。保留 A 既有发布。 | AF-AT34/35、AF-AT37–AF-AT39、AF-AT41、AF-AT43、AF-AT46/48。 |
-| S-T16 Phase 1B 验收 | S-T14、确认交互与非事实正文检查落地、结构化事实与选择适配通过 | 验证 Go、React 与 A/B 兼容。真实 DeepSeek 单列至少 200 个独立场景及 95% 正确率，高风险重复，四类红线零违规。验收后才切换新轮次。 | AF-AT31–AF-AT48，表达组和高风险复跑单独报告，保留原验收证据。 |
+| S-T12 Phase 1B 补充 | 架构批准、S-T17、原 S-T12 受控基线 | B 单独编排，模型解析语义，Go 执行结构化 search_menu 和兼容事实/选择适配器。实现精确引文及重复消歧、当餐普通操作直达、跨会话导入确认、普通偏好和资料版本校验、默认 3 道及换批目标、工具回执和单 Run 预算。专用长期偏好写入仍待审批。 | AF-AT31–AF-AT34、AF-AT36、AF-AT38、AF-AT42–AF-AT45、AF-AT47/48 的工具和协议部分。 |
+| S-T14 Phase 1B 接线 | 授权后的 S-T12 补充、S-T15、S-T17 | 终态工具内用同一 SQLite 写事务核验和提交，恢复回执返回原 SDK 循环。复核普通当餐条件与适用的普通偏好，Go 以 Phrase ID 和封闭语法渲染礼貌短句，独立核验并渲染事实和模板，按原轮次读回 COMMIT 不确定结果。保留 A 既有发布。 | AF-AT34/35、AF-AT37–AF-AT39、AF-AT41、AF-AT43、AF-AT46/48。 |
+| S-T16 Phase 1B 验收 | S-T14、确认交互与非事实正文检查落地、结构化事实与选择适配通过 | 验证 Go、React 与 A/B 兼容。真实 DeepSeek 单列至少 200 个独立场景及至少 95% 的总体通过率，逐类报告通过率，高风险重复，四类红线零违规。验收后才切换新轮次。 | AF-AT31–AF-AT48，表达组和高风险复跑单独报告，保留原验收证据。 |
 
 ```mermaid
 flowchart LR
     T11["S-T11 契约与 SDK 夹具"] --> T17["S-T17 共享预算和取消"]
     T12old["S-T12 原受控验收"] --> T12b["S-T12 Phase 1B 补充"]
-    APPROVAL["Design Closure 审批与任务授权"] --> T12b
+    APPROVAL["Scope Revision 3 审批与任务授权"] --> T12b
     T17 --> T12b
     T12b --> T14["S-T14 同循环核验与提交"]
     T15["S-T15 历史引用恢复"] --> T14
     T14 --> T16["S-T16 A/B 系统验收"]
-    DECISIONS["确认交互、可信资料与正文发布门验收"] --> T16
-    DATASET["冻结独立真实集、表达组及高风险清单"] --> T16
+    DECISIONS["跨会话导入确认与 Phrase ID 验收"] --> T16
+    DATASET["冻结按类评测集、表达组及高风险清单"] --> T16
 ```
 
 | 需求 | 架构决定 | 验收 | 实施任务 |
 | --- | --- | --- | --- |
 | AF-R07 | AD-06、AD-08、AD-10 | AF-AT31、AF-AT32、AF-AT35、AF-AT36、AF-AT40、AF-AT42、AF-AT44、AF-AT46–AF-AT48 | S-T12、S-T14、S-T16 |
-| AF-R08 | AD-06、AD-07 | AF-AT31–AF-AT34、AF-AT40、AF-AT43–AF-AT45、AF-AT47 | S-T12、S-T14、S-T16 |
+| AF-R08 | AD-06、AD-07 | AF-AT31–AF-AT34、AF-AT40、AF-AT43–AF-AT45、AF-AT47、AF-AT48 | S-T12、S-T14、S-T16 |
 | AF-R09 | AD-08 | AF-AT36–AF-AT39 | S-T12、S-T14、S-T16 |
 | AF-R10 | AD-07、AD-09、AD-10 | AF-AT34、AF-AT35、AF-AT37、AF-AT39–AF-AT41、AF-AT43、AF-AT46、AF-AT48 | S-T14、S-T16 |
 | AF-R11 | AD-08、AD-10 | AF-AT38、AF-AT40、AF-AT42、AF-AT43、AF-AT45、AF-AT48 | S-T12、S-T16 |
+
+| Revision 3 决策 | 验收与实施 |
+| --- | --- |
+| AF-B-D01 当餐与长期作用域 | AF-AT32–AF-AT34、AF-AT44、AF-AT45 · S-T12，S-T16 回归 |
+| AF-B-D02 普通偏好来源与版本 | AF-AT43、AF-AT45 · S-T12 校验归属与版本，S-T14 复核，S-T16 回归 |
+| AF-B-D03 Phrase ID | AF-AT35、AF-AT46 · S-T14 发布，S-T16 回归 |
+| AF-B-D04 真实评测 | AF-AT40 · S-T16 分类报告与发布门 |
+| AF-B-D05 引文消歧 | AF-AT31、AF-AT47 · S-T12 协议，S-T16 回归 |
+| AF-B-D06 推荐数量 | AF-AT48 · S-T12 目标与状态，S-T14 发布校验，S-T16 回归 |
+
+AF-AT31–AF-AT48 原编号及任务顺序保留。AF-AT09、AF-AT13 的过敏专项从 B 发布门退出，编号留作旧基线追溯。S-T12 和 S-T14 的过敏相关处理以及 S-T16 对应的配额和专项依赖由本次范围修订撤除，通用权限、事实核验与发布依赖沿用。
 
 详见 [Phase 1B 后端 Spec](spec.md#phase-1b-架构冻结送审)、[测试设计](测试设计.md#phase-1b-验收设计)及[实施计划](../../../docs/superpowers/plans/2026-11-26-agent-foundation-phase-1.md#phase-1b-实施计划-送审)。
 
