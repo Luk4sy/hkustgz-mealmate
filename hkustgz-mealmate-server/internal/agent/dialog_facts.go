@@ -18,6 +18,7 @@ import (
 )
 
 type factArgs struct {
+	call          priceCall   // SDK execution metadata, outside the model schema.
 	currentVenues *venueQuery // Evidence produced earlier in this tool loop.
 	Scope         string      `json:"scope,omitempty" jsonschema:"description=查营业餐厅用 open_now，核对刚才的营业名单用 previous_matches，查上次展示以外餐厅的开门时间用 other_hours"`
 	Kind          string      `json:"kind" jsonschema:"enum=restaurants,enum=restaurant_menu,enum=dish,enum=hours,enum=snapshot,enum=compare,description=当前菜品或规格 dish、日期营业记录 hours、历史卡片 snapshot、历史卡片差价 compare"`
@@ -214,6 +215,9 @@ func referencedFact(ctx context.Context, db *sql.DB, in Request, args factArgs, 
 		return hoursReply(ctx, db, ref.RestaurantID, "", q, args.Date, now)
 	}
 	if ref.FoodID != "" && !strings.Contains(q, "当时") && (currentFact.MatchString(q) || args.Kind == "dish") {
+		if in.prices != nil && priceFact.MatchString(q) {
+			return referencedCurrentPrice(ctx, db, in, args, q)
+		}
 		return currentCardReply(ctx, db, card{FoodID: ref.FoodID, VariantID: ref.VariantID}, q)
 	}
 	raw, err := ref.Source(ctx, db, in.UserID, in.ConversationID)
@@ -322,11 +326,44 @@ func factPrice(p *float64) string {
 	return fmt.Sprintf("%.2f 元", *p)
 }
 
+func referencedCurrentPrice(ctx context.Context, db *sql.DB, in Request, args factArgs, q string) (answer, error) {
+	ref := *in.CardRef
+	listVariants := strings.Contains(q, "规格") && !strings.Contains(q, "这个规格")
+	if ref.VariantID == "" && !listVariants {
+		// The existing venue-card link into a full menu can target a food
+		// without choosing a variant. Its answer lists the venue's variants.
+		raw, err := ref.Source(ctx, db, in.UserID, in.ConversationID)
+		if err != nil {
+			return answer{}, err
+		}
+		_, listVariants, err = cardPriceSource(raw, ref)
+		if err != nil {
+			return answer{}, err
+		}
+	}
+	if listVariants {
+		item, err := menu.ReadRestaurantDetail(ctx, db, ref.RestaurantID, ref.FoodID)
+		return currentDetailReply(item, err, card{}, q)
+	}
+	obs := in.prices.execute(ctx, ref, args, args.call)
+	if obs.err != nil {
+		return answer{}, obs.err
+	}
+	reply, err := renderCardPrice(obs.receipt)
+	reply.priceObservation = obs.id
+	reply.awaitCommit = true
+	return reply, err
+}
+
 func currentCardReply(ctx context.Context, db *sql.DB, c card, q string) (answer, error) {
 	if c.FoodID == "" {
 		return factReply("clarification", "这张历史卡片没有菜品编号。请告诉我想查的餐厅和菜名。"), nil
 	}
 	d, err := menu.ReadDetail(ctx, db, c.FoodID)
+	return currentDetailReply(d, err, c, q)
+}
+
+func currentDetailReply(d menu.Detail, err error, c card, q string) (answer, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return factReply("no_results", "当前菜单已找不到这张卡片对应的菜品。"), nil
 	}

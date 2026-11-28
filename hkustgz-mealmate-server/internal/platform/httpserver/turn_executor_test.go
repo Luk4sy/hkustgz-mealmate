@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -19,6 +20,71 @@ import (
 )
 
 const executorTestBody = `{"client_message_id":"turn","text":"午餐"}`
+
+type interruptedPriceStream struct{ *httptest.ResponseRecorder }
+
+func (interruptedPriceStream) FlushError() error { return io.ErrClosedPipe }
+
+func TestPricePublicationAfterStreamEndsBeforeExecution(t *testing.T) {
+	traces := stage1Capture(t)
+	db := seedAccountsDB(t, filepath.Join(t.TempDir(), "price-publication.db"))
+	release := make(chan struct{})
+	const observationID = "price-observation-after-stream"
+	h := NewHandlerWithRunner(db, func(ctx context.Context, in agent.Request) (json.RawMessage, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+		}
+		in.PriceObservation(observationID, false)
+		in.PriceObservation(observationID, true)
+		return json.RawMessage(`{"text":"当前价格为20元"}`), nil
+	})
+	defer h.Close()
+	_, token, id := executorTestConversation(t, h)
+	source, fresh, err := conversation.Accept(t.Context(), db, "a", id, "price-source", "看看这道菜")
+	if err != nil || !fresh {
+		t.Fatalf("reserve source card: fresh=%v err=%v", fresh, err)
+	}
+	if err := conversation.Complete(t.Context(), db, source.RequestID, json.RawMessage(
+		`{"text":"14元","cards":[{"restaurant_id":"r","food_id":"r4","variant_id":"r4-v"}]}`,
+	)); err != nil {
+		t.Fatal(err)
+	}
+	ref := conversation.CardRef{MessageID: source.AssistantMessage, RestaurantID: "r", FoodID: "r4", VariantID: "r4-v"}
+	const client = "price-disconnected"
+	req := httptest.NewRequest("POST", "/api/v1/conversations/"+id+"/messages", strings.NewReader(stage1Body(t, client, ref)))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := interruptedPriceStream{httptest.NewRecorder()}
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "event: accepted") || strings.Contains(rec.Body.String(), "event: result") || strings.Contains(traces.text(), observationID) {
+		t.Fatalf("unexpected publication before worker started: SSE %s, logs %s", rec.Body, traces.text())
+	}
+
+	close(release)
+	h.turns.workers.Wait()
+	turn, err := conversation.LookupTurn(t.Context(), db, "a", id, client)
+	if err != nil || turn.Status != "completed" || !strings.Contains(string(turn.Result), "20元") {
+		t.Fatalf("detached worker did not commit: %+v, %v", turn, err)
+	}
+	var matched []map[string]any
+	for _, line := range strings.Split(traces.text(), "\n") {
+		var event map[string]any
+		if json.Unmarshal([]byte(line), &event) == nil && event["msg"] == "result_publication" && event["request_id"] == turn.RequestID {
+			matched = append(matched, event)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("want one detached publication event, got %v", matched)
+	}
+	event := matched[0]
+	if event["adopted_observation_id"] != observationID || event["assistant_message_id"] != turn.AssistantMessage ||
+		event["persisted_status"] != "completed" || event["commit_result"] != "committed" ||
+		event["sse_terminal_attempted"] != false || event["sse_terminal_written"] != false ||
+		event["sse_done_attempted"] != false || event["sse_done_written"] != false {
+		t.Fatalf("unexpected detached publication: %v", event)
+	}
+}
 
 func executorTestConversation(t *testing.T, h *Handler) (apiRequest, string, string) {
 	t.Helper()

@@ -21,6 +21,10 @@ const (
 )
 
 type Request struct {
+	prices *cardPriceExecutor
+	// PriceObservation links an executed observation to the selected public answer.
+	// It is scoped to this request and never serialized.
+	PriceObservation func(id string, selected bool)
 	Budget           *TurnBudget
 	CardRef          *conversation.CardRef
 	MealSearchChange *conversation.MealSearchChange

@@ -85,18 +85,19 @@ type card struct {
 }
 
 type answer struct {
-	VenueQuery   *venueQuery       `json:"venue_query,omitempty"`
-	awaitCommit  bool              // Publish choice confirmation only after the transaction commits.
-	streamed     bool              // All text was published in verified segments.
-	ResumeOffer  string            `json:"resume_offer,omitempty"`
-	Restaurants  []restaurantCard  `json:"restaurant_cards,omitempty"`
-	Kind         string            `json:"kind"`
-	Text         string            `json:"text"`
-	Cards        []card            `json:"cards"`
-	Alternatives []card            `json:"alternatives"`
-	Partial      bool              `json:"partial"`
-	Warnings     []string          `json:"warnings"`
-	Sources      []json.RawMessage `json:"sources"`
+	priceObservation string            // Internal evidence used in this particular answer.
+	VenueQuery       *venueQuery       `json:"venue_query,omitempty"`
+	awaitCommit      bool              // Publish this answer only after its transaction commits.
+	streamed         bool              // All text was published in verified segments.
+	ResumeOffer      string            `json:"resume_offer,omitempty"`
+	Restaurants      []restaurantCard  `json:"restaurant_cards,omitempty"`
+	Kind             string            `json:"kind"`
+	Text             string            `json:"text"`
+	Cards            []card            `json:"cards"`
+	Alternatives     []card            `json:"alternatives"`
+	Partial          bool              `json:"partial"`
+	Warnings         []string          `json:"warnings"`
+	Sources          []json.RawMessage `json:"sources"`
 }
 
 func emit(in Request, name, text string) {

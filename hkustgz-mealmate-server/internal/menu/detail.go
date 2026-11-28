@@ -49,6 +49,11 @@ func ReadDetail(ctx context.Context, db *sql.DB, id string) (Detail, error) {
 	return scanDetail(db.QueryRowContext(ctx, detailQuery+" WHERE f.id = ?", id))
 }
 
+// ReadRestaurantDetail reads the variant list reached through a venue card.
+func ReadRestaurantDetail(ctx context.Context, db *sql.DB, restaurantID, foodID string) (Detail, error) {
+	return scanDetail(db.QueryRowContext(ctx, detailQuery+" WHERE f.restaurant_id = ? AND f.id = ?", restaurantID, foodID))
+}
+
 func scanDetail(row interface{ Scan(...any) error }) (Detail, error) {
 	var d Detail
 	var variants, tags, foodSources, restaurantSources string

@@ -36,6 +36,9 @@ func newDialogue(db *sql.DB, clock func() time.Time, m model.Model, phase1 bool)
 			in.Budget = NewTurnBudget()
 		}
 		ctx = withTurnBudget(ctx, in.Budget)
+		if !phase1 && in.CardRef != nil && in.CardRef.FoodID != "" {
+			in.prices = newCardPriceExecutor(db, in)
+		}
 		now := clock()
 		memory, err := loadDialogContext(ctx, db, in, now)
 		if err != nil {
@@ -108,7 +111,11 @@ func newDialogue(db *sql.DB, clock func() time.Time, m model.Model, phase1 bool)
 		if !reply.streamed && !reply.awaitCommit {
 			emit(in, TextDelta, reply.Text)
 		}
-		return json.Marshal(reply)
+		result, err := json.Marshal(reply)
+		if err == nil && reply.priceObservation != "" && in.PriceObservation != nil {
+			in.PriceObservation(reply.priceObservation, true)
+		}
+		return result, err
 	}
 }
 
@@ -297,7 +304,7 @@ func (d *modelTurn) attempt(ctx context.Context, retry, requireSearch bool) (*an
 			return d.searchMenu(ctx, args)
 		})
 	}
-	facts := function.NewFunctionTool(func(_ context.Context, args factArgs) (string, error) {
+	facts := function.NewFunctionTool(func(toolCtx context.Context, args factArgs) (string, error) {
 		if final != nil {
 			return "", nil
 		}
@@ -311,6 +318,10 @@ func (d *modelTurn) attempt(ctx context.Context, retry, requireSearch bool) (*an
 		emit(t.in, Progress, "正在核对菜单或本次会话中的记录。")
 		if evidence != nil {
 			args.currentVenues = evidence.VenueQuery
+		}
+		if t.in.prices != nil {
+			id, _ := tool.ToolCallIDFromContext(toolCtx)
+			args.call = priceCall{model: true, id: id}
 		}
 		verified, err := d.lookupFollowup(ctx, args)
 		if (args.Scope != "" || verified.VenueQuery != nil) && verified.Kind == "answer" && err == nil {

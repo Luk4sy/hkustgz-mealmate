@@ -89,15 +89,17 @@ func (a *accounts) sendMessage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 400, "invalid_input", "请提供消息编号和正文，正文最多 4000 字")
 		return
 	}
-	t, updates, err := a.turns.submitCard(r.Context(), owner, r.PathValue("id"), input.Client, input.Text, input.CardRef)
+	t, subscription, err := a.turns.submitCard(r.Context(), owner, r.PathValue("id"), input.Client, input.Text, input.CardRef)
 	if err != nil {
 		turnError(w, err)
 		return
 	}
-	if updates == nil {
+	if subscription == nil {
 		_ = json.NewEncoder(w).Encode(t)
 		return
 	}
+	var streamOutcome priceStreamOutcome
+	defer func() { subscription.price.finishStream(streamOutcome) }()
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("X-Accel-Buffering", "no")
 	send := func(name string, data any) error {
@@ -119,7 +121,7 @@ stream:
 		select {
 		case <-r.Context().Done():
 			return
-		case update, ok := <-updates:
+		case update, ok := <-subscription.updates:
 			if !ok {
 				break stream
 			}
@@ -136,6 +138,7 @@ stream:
 	if err != nil {
 		return
 	}
+	streamOutcome.status = t.Status
 	switch t.Status {
 	case "completed":
 		if !previewSent {
@@ -148,13 +151,19 @@ stream:
 				}
 			}
 		}
-		err = send("result", t.Result)
+		streamOutcome.terminal = "result"
+		streamOutcome.terminalAttempted = true
+		err = send(streamOutcome.terminal, t.Result)
 	case "failed":
-		err = send("error", t.Error)
+		streamOutcome.terminal = "error"
+		streamOutcome.terminalAttempted = true
+		err = send(streamOutcome.terminal, t.Error)
 	default:
 		return
 	}
 	if err == nil {
-		_ = send("done", map[string]string{"status": t.Status})
+		streamOutcome.terminalWritten = true
+		streamOutcome.doneAttempted = true
+		streamOutcome.doneWritten = send("done", map[string]string{"status": t.Status}) == nil
 	}
 }

@@ -25,6 +25,82 @@ type turnExecutor struct {
 	readStatus func(context.Context, *sql.DB, string) (string, error)
 }
 
+type turnStream struct {
+	updates <-chan agent.Update
+	price   *pricePublication
+}
+
+type priceStreamOutcome struct {
+	status                             string
+	terminal                           string
+	terminalAttempted, terminalWritten bool
+	doneAttempted, doneWritten         bool
+}
+
+// A fresh card turn owns this record until its worker and HTTP stream finish.
+// Either can end first, including when the client disconnects before SQL runs.
+type pricePublication struct {
+	mu                             sync.Mutex
+	requestID, assistantMessageID  string
+	observationID, selectedID      string
+	commitResult, persistedStatus  string
+	workerFinished, streamFinished bool
+	stream                         priceStreamOutcome
+}
+
+func (p *pricePublication) observe(id string, selected bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if selected {
+		p.selectedID = id
+	}
+	p.observationID = id
+}
+
+func (p *pricePublication) finishWorker(commit, status string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.commitResult, p.persistedStatus, p.workerFinished = commit, status, true
+	p.logIfFinished()
+}
+
+func (p *pricePublication) finishStream(outcome priceStreamOutcome) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stream, p.streamFinished = outcome, true
+	p.logIfFinished()
+}
+
+func (p *pricePublication) logIfFinished() {
+	if !p.workerFinished || !p.streamFinished || p.observationID == "" {
+		return
+	}
+	status := p.persistedStatus
+	if p.stream.status != "" {
+		status = p.stream.status
+	}
+	observedID, adoptedID := p.observationID, ""
+	if p.selectedID != "" {
+		observedID = p.selectedID
+		if status == "completed" && (p.commitResult == "committed" || p.commitResult == "recovered_completed") {
+			adoptedID = p.selectedID
+		}
+	}
+	slog.Info("result_publication", "phase", "result_publication",
+		"request_id", p.requestID, "assistant_message_id", p.assistantMessageID,
+		"observation_id", observedID, "adopted_observation_id", adoptedID,
+		"commit_result", p.commitResult, "persisted_status", status, "status", status,
+		"sse_terminal_event", p.stream.terminal, "sse_terminal_attempted", p.stream.terminalAttempted,
+		"sse_terminal_written", p.stream.terminalWritten, "sse_done_attempted", p.stream.doneAttempted,
+		"sse_done_written", p.stream.doneWritten)
+}
+
 func newTurnExecutor(db *sql.DB, run agent.Runner) *turnExecutor {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &turnExecutor{
@@ -36,10 +112,14 @@ func newTurnExecutor(db *sql.DB, run agent.Runner) *turnExecutor {
 // Hold admission until a committed pending turn has a tracked worker.
 // SQLite's ownership and idempotency checks decide which submission is fresh.
 func (e *turnExecutor) submit(ctx context.Context, owner, id, client, text string) (conversation.Turn, <-chan agent.Update, error) {
-	return e.submitCard(ctx, owner, id, client, text, nil)
+	turn, stream, err := e.submitCard(ctx, owner, id, client, text, nil)
+	if stream == nil {
+		return turn, nil, err
+	}
+	return turn, stream.updates, err
 }
 
-func (e *turnExecutor) submitCard(ctx context.Context, owner, id, client, text string, ref *conversation.CardRef) (conversation.Turn, <-chan agent.Update, error) {
+func (e *turnExecutor) submitCard(ctx context.Context, owner, id, client, text string, ref *conversation.CardRef) (conversation.Turn, *turnStream, error) {
 	e.admission.RLock()
 	defer e.admission.RUnlock()
 	if err := e.ctx.Err(); err != nil {
@@ -54,6 +134,10 @@ func (e *turnExecutor) submitCard(ctx context.Context, owner, id, client, text s
 		return turn, nil, err
 	}
 	updates := make(chan agent.Update, 64)
+	stream := &turnStream{updates: updates}
+	if ref != nil {
+		stream.price = &pricePublication{requestID: turn.RequestID, assistantMessageID: turn.AssistantMessage}
+	}
 	// A slow subscriber can miss the suffix of the live preview. The committed
 	// result always carries the complete text. Never stall a turn on network I/O.
 	previewEnded := false
@@ -71,9 +155,9 @@ func (e *turnExecutor) submitCard(ctx context.Context, owner, id, client, text s
 	}
 	e.workers.Go(func() {
 		defer close(updates)
-		e.execute(agent.Request{CardRef: ref, UserID: owner, ConversationID: id, RequestID: turn.RequestID, Text: text, Emit: emit})
+		e.execute(agent.Request{CardRef: ref, UserID: owner, ConversationID: id, RequestID: turn.RequestID, Text: text, Emit: emit}, stream.price)
 	})
-	return turn, updates, nil
+	return turn, stream, nil
 }
 
 func (e *turnExecutor) close() {
@@ -95,9 +179,14 @@ func (e *turnExecutor) invoke(ctx context.Context, in agent.Request) (result jso
 	return e.runner(ctx, in)
 }
 
-func (e *turnExecutor) execute(in agent.Request) {
+func (e *turnExecutor) execute(in agent.Request, price *pricePublication) {
 	runCtx, cancel := context.WithTimeout(e.ctx, e.timeout)
 	defer cancel()
+	commitResult, persistedStatus := "not_attempted", "unknown"
+	if price != nil {
+		in.PriceObservation = price.observe
+		defer func() { price.finishWorker(commitResult, persistedStatus) }()
+	}
 	var change conversation.MealSearchChange
 	in.MealSearchChange = &change
 	in.Budget = agent.NewTurnBudget()
@@ -109,8 +198,10 @@ func (e *turnExecutor) execute(in agent.Request) {
 	if err == nil {
 		commitErr = e.commit(runCtx, e.db, in.RequestID, result, change)
 		if commitErr == nil {
+			commitResult, persistedStatus = "committed", "completed"
 			return
 		}
+		commitResult = "failed"
 		err = runCtx.Err()
 	}
 
@@ -120,10 +211,15 @@ func (e *turnExecutor) execute(in agent.Request) {
 	if commitErr != nil {
 		status, readErr := e.readStatus(ctx, e.db, in.RequestID)
 		if readErr != nil {
+			commitResult = "unknown"
 			slog.Error("could not resolve turn commit", "request_id", in.RequestID, "commit_error", commitErr, "error", readErr)
 			return
 		}
 		if status != "pending" {
+			persistedStatus = status
+			if status == "completed" {
+				commitResult = "recovered_completed"
+			}
 			return
 		}
 	}
@@ -138,7 +234,9 @@ func (e *turnExecutor) execute(in agent.Request) {
 	default:
 		f = conversation.Failure{Code: "agent_unavailable", Message: "本轮处理失败，可重新提交", Retryable: true}
 	}
-	if err := conversation.Fail(ctx, e.db, in.RequestID, f); err != nil && !errors.Is(err, conversation.ErrNotPending) {
+	if err := conversation.Fail(ctx, e.db, in.RequestID, f); err == nil {
+		persistedStatus = "failed"
+	} else if !errors.Is(err, conversation.ErrNotPending) {
 		slog.Error("could not persist turn failure", "request_id", in.RequestID, "error", err)
 	}
 }
