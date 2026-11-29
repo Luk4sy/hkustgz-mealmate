@@ -255,7 +255,7 @@ func TestStage1CardPriceHTTP(t *testing.T) {
 		stage1CheckTrace(t, traces, turn, "go_fallback", "priced", "committed", "result", 2000)
 	})
 
-	t.Run("all_variant_prices_remain_on_the_existing_path", func(t *testing.T) {
+	t.Run("all_variant_prices_are_traced", func(t *testing.T) {
 		d, ref := stage1Source(t)
 		ref.VariantID = ""
 		traces := stage1Capture(t)
@@ -264,10 +264,10 @@ func TestStage1CardPriceHTTP(t *testing.T) {
 		body := stage1BodyWithText(t, "stage1-list-variants", "有哪些规格和价格？", ref)
 		stream, _, turn := stage1Submit(t, d, "stage1-list-variants", body, askTool("lookup_fact", `{"kind":"dish"}`))
 		stage1Terminal(t, stream, turn, "completed")
-		if !strings.Contains(string(turn.Result), "标准份 14.00 元") || !strings.Contains(string(turn.Result), "大份 21.00 元") ||
-			strings.Contains(traces.text(), `"msg":"tool_execution"`) {
+		if !strings.Contains(string(turn.Result), "标准份 14.00 元") || !strings.Contains(string(turn.Result), "大份 21.00 元") {
 			t.Fatalf("multi-variant lookup must retain the existing result: %s", stream.Body)
 		}
+		stage1CheckTrace(t, traces, turn, "model", "priced_variants", "committed", "result", 0)
 	})
 
 	t.Run("menu_preview_food_only_price_stays_at_original_restaurant", func(t *testing.T) {
@@ -314,8 +314,8 @@ func TestStage1CardPriceHTTP(t *testing.T) {
 			if result := stream.Body.String(); strings.Contains(result, "47.89") || strings.Contains(result, "禾香档") || strings.Contains(result, "hours-r") || strings.Contains(result, "15.00") {
 				t.Fatalf("original menu preview exposed a relocated or stale price: %s", result)
 			}
-			if result := string(turn.Result); !strings.Contains(result, `"kind":"no_results"`) || !strings.Contains(result, "当前菜单已找不到这张卡片对应的菜品") {
-				t.Fatalf("expected no matching food at the original restaurant: %s", result)
+			if result := string(turn.Result); !strings.Contains(result, `"kind":"clarification"`) || !strings.Contains(result, "与原餐厅不匹配") {
+				t.Fatalf("expected an original restaurant mismatch: %s", result)
 			}
 			stage1HistoryWithText(t, d, turn, ref, question)
 			stage1Replay(t, d, traces, body, stored)

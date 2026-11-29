@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,7 +17,8 @@ import (
 )
 
 type factArgs struct {
-	call          priceCall   // SDK execution metadata, outside the model schema.
+	call          priceCall // SDK execution metadata, outside the model schema.
+	priceMode     cardPriceMode
 	currentVenues *venueQuery // Evidence produced earlier in this tool loop.
 	Scope         string      `json:"scope,omitempty" jsonschema:"description=查营业餐厅用 open_now，核对刚才的营业名单用 previous_matches，查上次展示以外餐厅的开门时间用 other_hours"`
 	Kind          string      `json:"kind" jsonschema:"enum=restaurants,enum=restaurant_menu,enum=dish,enum=hours,enum=snapshot,enum=compare,description=当前菜品或规格 dish、日期营业记录 hours、历史卡片 snapshot、历史卡片差价 compare"`
@@ -31,20 +31,26 @@ var (
 	venueListCount = regexp.MustCompile(`^(?:就|只有|只有刚才|总共就|一共就)?(?:刚才)?[这那](?:[一二两三四五六七八九十百0-9]+|几|些)家(?:餐厅|店)?(?:吗|么|对吗)?$`)
 	// The two sides of a proposed name must be question framing. In particular,
 	// an adjacent ingredient, dish suffix or venue prefix is part of the name.
-	entityLead        = regexp.MustCompile(`^(?:请问|请|帮我|我还想|我想|问|知道|了解|问问|问下|问一下|查查|查下|查一下|看看|查|看|在|关于|校园里?|校内|学校里?|菜单上?|哪家(?:餐厅|店|食堂|档口)?|哪里|哪儿|哪个档口|能买到|可以买到|能吃到|可以买|有卖|有|卖|的|这道|一份|一碗|一盘|现在|目前|今天|明天|中午|晚上|早上|[[:space:]，,「“])+$`)
-	entityTail        = regexp.MustCompile(`^(?:[[:space:]」”，,]|的|那家|这家|这道菜|这道|现在|目前|今天|明天|中午|晚上|早上|一般|通常|大概|大约|卖|都|是|要|每份|一份|一碗|每碗|一盘|[大小中][份碗])*(?:多少钱|几块|几元|多钱|啥价|什么价|价格|价钱|现价|价位|售价|贵吗|便宜吗|在哪|哪里|哪儿|哪家|怎么买|怎么去|营业|开放|开门|关门|打烊|几点|什么时候|何时|开到|有没有|有无|有哪些|有什么|有[大小中][份碗]|规格|份量|分量|[吗么呢]$|$)`)
-	factQuestion      = regexp.MustCompile(`查|问|菜单|在哪|在哪儿|哪里|哪儿|哪[个家些]|谁家|位置|卖|有.{0,40}[吗么没]|有没有|有哪些|规格|大[份碗]|小[份碗]|中[份碗]|分量|份量|怎么走|怎么去|如何去|有无`)
-	factComparison    = regexp.MustCompile(`差多少|差价|哪个更|哪道更|哪个贵|哪个便宜|比较|相比`)
-	otherSubject      = regexp.MustCompile(`(?:和|跟|与|、).+(?:几点|营业|开门|关门)`)
-	ordinalFact       = regexp.MustCompile(`第\s*([0-9]+|[零一二两三四五六七八九十]+)`)
-	cardReference     = regexp.MustCompile(`(?:刚才|上次|之前|刚刚|上面|推荐|前面).*(?:道|个|份|碗|款|家|店|档口)|[那这](?:一?[家道份款个]|两[个道款家])|刚才的|上一个|它`)
-	pairReference     = regexp.MustCompile(`[这那]两|两个|两道|两款|前两|头两`)
-	currentFact       = regexp.MustCompile(`现在|目前|现价|如今|今天.*(?:多少钱|价格)|规格|大小份|[大小中][份碗]`)
-	cardPriceQuestion = regexp.MustCompile(`^(?:(?:刚才|刚刚|上次|之前|前面|上面)(?:推荐)?的?)?(?:` + ordinalFact.String() + `(?:[个道款份碗盘张种样](?:菜|卡片?)?)?|[那这](?:一?[个道款份碗张](?:菜|卡片?)?)|它)(?:当时|现在)?(?:的)?(?:多少钱|几块钱?|几元钱?|多钱|啥价|什么价|价格(?:是多少)?|价钱(?:是多少)?)(?:呢|啊|呀|来着)?$`)
-	priceFact         = regexp.MustCompile(`多少钱|几块|几元|多钱|啥价|什么价|价格|价钱|现价|价位|售价|贵|便宜`)
-	unsupportedFact   = regexp.MustCompile(`过敏|忌口|不含|不放|不加|不要|不吃|别放|别加|不能吃|安全|清真|素食|无麸质|推荐给|以内|以下|以上|预算|不超过`)
-	dateFact          = regexp.MustCompile(`(?:[0-9]{4}[-/年])?[0-9]{1,2}[-/月][0-9]{1,2}[日号]?|前天|昨天|今日|今天|今晚|今早|翌日|明天|明早|明晚|后天|(?:本|这|上|下)?(?:周|星期|礼拜)[一二三四五六日天]`)
-	otherDate         = regexp.MustCompile(`[0-9一二三四五六七八九十]+[日号月年]|[上下本这]周|周末|下星期|下礼拜|假期|节假日|国庆|元旦|春节|周几|哪天`)
+	entityLead          = regexp.MustCompile(`^(?:请问|请|帮我|我还想|我想|问|知道|了解|问问|问下|问一下|查查|查下|查一下|看看|查|看|在|关于|校园里?|校内|学校里?|菜单上?|哪家(?:餐厅|店|食堂|档口)?|哪里|哪儿|哪个档口|能买到|可以买到|能吃到|可以买|有卖|有|卖|的|这道|一份|一碗|一盘|现在|目前|今天|明天|中午|晚上|早上|[[:space:]，,「“])+$`)
+	entityTail          = regexp.MustCompile(`^(?:[[:space:]」”，,]|的|那家|这家|这道菜|这道|现在|目前|今天|明天|中午|晚上|早上|一般|通常|大概|大约|卖|都|是|要|每份|一份|一碗|每碗|一盘|[大小中][份碗])*(?:多少钱|几块|几元|多钱|啥价|什么价|价格|价钱|现价|价位|售价|贵吗|便宜吗|在哪|哪里|哪儿|哪家|怎么买|怎么去|营业|开放|开门|关门|打烊|几点|什么时候|何时|开到|有没有|有无|有哪些|有什么|有[大小中][份碗]|规格|份量|分量|[吗么呢]$|$)`)
+	factQuestion        = regexp.MustCompile(`查|问|菜单|在哪|在哪儿|哪里|哪儿|哪[个家些]|谁家|位置|卖|有.{0,40}[吗么没]|有没有|有哪些|规格|大[份碗]|小[份碗]|中[份碗]|分量|份量|怎么走|怎么去|如何去|有无`)
+	factComparison      = regexp.MustCompile(`差多少|差价|哪个更|哪道更|哪个贵|哪个便宜|比较|相比`)
+	otherSubject        = regexp.MustCompile(`(?:和|跟|与|、).+(?:几点|营业|开门|关门)`)
+	ordinalFact         = regexp.MustCompile(`第\s*([0-9]+|[零一二两三四五六七八九十]+)`)
+	cardReference       = regexp.MustCompile(`(?:刚才|上次|之前|刚刚|上面|推荐|前面).*(?:道|个|份|碗|款|家|店|档口)|[那这](?:一?[家道份款个]|两[个道款家])|刚才的|上一个|它`)
+	pairReference       = regexp.MustCompile(`[这那]两|两个|两道|两款|前两|头两`)
+	currentFact         = regexp.MustCompile(`现在|目前|现价|如今|今天.*(?:多少钱|价格)|规格|大小份|[大小中][份碗]`)
+	cardPriceQuestion   = regexp.MustCompile(`^(?:(?:刚才|刚刚|上次|之前|前面|上面)(?:推荐)?的?)?(?:` + ordinalFact.String() + `(?:[个道款份碗盘张种样](?:菜|卡片?)?)?|[那这](?:一?[个道款份碗张](?:菜|卡片?)?)|它)(?:当时|现在)?(?:的)?(?:多少钱|几块钱?|几元钱?|多钱|啥价|什么价|价格(?:是多少)?|价钱(?:是多少)?)(?:呢|啊|呀|来着)?$`)
+	priceFact           = regexp.MustCompile(`多少钱|多少(?:块|元)|几块|几元|多钱|啥价|什么价|价格|价钱|现价|价位|售价|贵|便宜`)
+	allCardVariants     = regexp.MustCompile(`(?:全部|所有|各|每种)(?:在售|有效)?规格|哪[些几](?:种|个)?规格|几种规格|规格(?:有哪[些几]|有几种)`)
+	onlyCardVariant     = regexp.MustCompile(`^(?:请|我)?(?:只|仅)(?:想|需|需要|要)?(?:查(?:询)?|问|看|核对|报)?(?:原(?:卡|来)?|这(?:个)?|该)规格`)
+	rejectVariantList   = regexp.MustCompile(`(?:不用|无需|不必|不需要|不想|不要|别|勿)(?:再|给我|帮我|把)*(?:列(?:出|举)?|显示|提供|报(?:出)?|查(?:询)?|看|问|展开)?(?:一下)?\s*$`)
+	postponeVariantList = regexp.MustCompile(`^\s*(?:就|也)?(?:不用|无需|不必|不需要|不想|不要|别|勿)(?:再)?(?:列|显示|提供|报|查|展开)`)
+	historicalCard      = regexp.MustCompile(`上次|刚才|刚刚|之前|前面|上面|旧卡|这张卡|那张卡`)
+	cardMarkedPrice     = regexp.MustCompile(`当时|卡(?:片)?上(?:标|写|显示)`)
+	unsupportedFact     = regexp.MustCompile(`过敏|忌口|不含|不放|不加|不要|不吃|别放|别加|不能吃|安全|清真|素食|无麸质|推荐给|以内|以下|以上|预算|不超过`)
+	dateFact            = regexp.MustCompile(`(?:[0-9]{4}[-/年])?[0-9]{1,2}[-/月][0-9]{1,2}[日号]?|前天|昨天|今日|今天|今晚|今早|翌日|明天|明早|明晚|后天|(?:本|这|上|下)?(?:周|星期|礼拜)[一二三四五六日天]`)
+	otherDate           = regexp.MustCompile(`[0-9一二三四五六七八九十]+[日号月年]|[上下本这]周|周末|下星期|下礼拜|假期|节假日|国庆|元旦|春节|周几|哪天`)
 )
 
 func factReply(kind, text string) answer {
@@ -58,10 +64,12 @@ func factReply(kind, text string) answer {
 func dialogFacts(ctx context.Context, db *sql.DB, in Request, args factArgs, now time.Time) (answer, error) {
 	q := routingText(in.Text)
 	args.Name = strings.TrimSpace(args.Name)
+	literal := args.Name != "" && strings.Contains(strings.ToLower(q), strings.ToLower(args.Name)) && !cardReference.MatchString(args.Name)
+	namedHistory := literal && historicalCard.MatchString(q)
 	if stockCondition.MatchString(q) {
 		return factReply("clarification", "菜单没有实时库存信息。你想先看哪些餐厅列出了这道菜吗？"), nil
 	}
-	if unsupportedFact.MatchString(q) || budgetClause.MatchString(q) || strings.Contains(q, "推荐") && !cardReference.MatchString(q) {
+	if unsupportedFact.MatchString(q) || budgetClause.MatchString(q) || strings.Contains(q, "推荐") && !cardReference.MatchString(q) && !namedHistory {
 		return factReply("clarification", "你想查菜单记录，还是按用餐条件选餐？"), nil
 	}
 	// A count of the displayed list cannot refer to the entire catalog.
@@ -74,7 +82,8 @@ func dialogFacts(ctx context.Context, db *sql.DB, in Request, args factArgs, now
 		}
 		return scopedVenues(ctx, db, in, args.Scope, now, args.currentVenues)
 	}
-	if in.CardRef != nil && (args.Kind == "snapshot" || args.Kind == "dish" || args.Kind == "compare" || args.Kind == "hours") {
+	if in.CardRef != nil && (args.Kind == "snapshot" || args.Kind == "dish" || args.Kind == "compare" || args.Kind == "hours" ||
+		in.CardRef.FoodID != "" && (priceFact.MatchString(q) || allCardVariants.MatchString(q))) {
 		return referencedFact(ctx, db, in, args, q, now)
 	}
 	if args.Kind == "restaurants" || args.Kind == "restaurant_menu" {
@@ -90,7 +99,6 @@ func dialogFacts(ctx context.Context, db *sql.DB, in Request, args factArgs, now
 	}
 	// A short answer can finish the immediately preceding disambiguation.
 	// An ordinal always refers to the persisted display order instead.
-	literal := args.Name != "" && strings.Contains(strings.ToLower(q), strings.ToLower(args.Name)) && !cardReference.MatchString(args.Name)
 	if !ordinalFact.MatchString(q) && len(args.Positions) == 0 && (args.Kind == "dish" || args.Kind == "hours") &&
 		(!literal && cardReference.MatchString(q) || !factQuestion.MatchString(q) && !priceFact.MatchString(q) && !openingCondition.MatchString(q)) {
 		a, handled, err := previousFact(ctx, db, in, args, now)
@@ -117,7 +125,7 @@ func dialogFacts(ctx context.Context, db *sql.DB, in Request, args factArgs, now
 	// Literal names take precedence over references only when the user supplied
 	// that name and no ordinal. An inferred entity must come from a saved card.
 
-	if !ordinalFact.MatchString(q) && len(args.Positions) == 0 && literal {
+	if !ordinalFact.MatchString(q) && !namedHistory && len(args.Positions) == 0 && literal {
 		ok, err := wholeFactName(ctx, db, q, args.Name, args.Kind)
 		if err != nil {
 			return answer{}, err
@@ -137,10 +145,10 @@ func dialogFacts(ctx context.Context, db *sql.DB, in Request, args factArgs, now
 			return hoursReply(ctx, db, "", args.Name, q, args.Date, now)
 		}
 	}
-	if !ordinalFact.MatchString(q) && !cardReference.MatchString(q) && !pairReference.MatchString(q) {
+	if !ordinalFact.MatchString(q) && !cardReference.MatchString(q) && !pairReference.MatchString(q) && !namedHistory {
 		return factReply("clarification", "请告诉我你指的是哪道菜、哪家餐厅，或上次推荐里的第几个。"), nil
 	}
-	raw, err := conversation.LatestRecommendation(ctx, db, in.UserID, in.ConversationID)
+	messageID, raw, err := conversation.LatestRecommendationSource(ctx, db, in.UserID, in.ConversationID)
 	if err != nil {
 		return answer{}, err
 	}
@@ -154,6 +162,27 @@ func dialogFacts(ctx context.Context, db *sql.DB, in Request, args factArgs, now
 		return factReply("clarification", "这个会话还没有可引用的推荐卡片。请告诉我菜名或餐厅名称。"), nil
 	}
 	positions := factPositions(q, snap.Cards, args.Kind)
+	if namedHistory && (args.Kind == "dish" || args.Kind == "snapshot") {
+		matches, err := namedHistoricalDishPositions(ctx, db, q, args.Name, snap.Cards)
+		if err != nil {
+			return answer{}, err
+		}
+		if ordinalFact.MatchString(q) {
+			matches = slices.DeleteFunc(matches, func(i int) bool { return !slices.Contains(positions, i) })
+		}
+		if len(matches) != 1 {
+			return factReply("clarification", "最近一批推荐里无法唯一匹配你点名的菜品和餐厅。请点开原卡片再问。"), nil
+		}
+		positions = matches
+	} else if namedHistory && !ordinalFact.MatchString(q) && len(positions) > 1 {
+		venues := slices.Clone(positions)
+		venues = slices.DeleteFunc(venues, func(i int) bool {
+			return snap.Cards[i-1].Restaurant == "" || !strings.Contains(q, snap.Cards[i-1].Restaurant)
+		})
+		if len(venues) != 0 {
+			positions = venues
+		}
+	}
 	if args.Kind == "hours" && len(positions) == 0 && len(args.Positions) == 0 && !ordinalFact.MatchString(q) {
 		places := []string{}
 		ids := map[string]bool{}
@@ -187,7 +216,7 @@ func dialogFacts(ctx context.Context, db *sql.DB, in Request, args factArgs, now
 		if len(selected) != 2 || currentFact.MatchString(q) {
 			return factReply("clarification", "你想比较上次推荐里哪两张卡片当时的价格？"), nil
 		}
-		return snapshotReply(snap, selected, positions)
+		return historicalCardReply(ctx, db, in, args, messageID, snap, selected, positions, true)
 	}
 	if len(selected) != 1 {
 		return factReply("clarification", "你想先查哪一道？请告诉我卡片序号。"), nil
@@ -197,10 +226,10 @@ func dialogFacts(ctx context.Context, db *sql.DB, in Request, args factArgs, now
 	case "hours":
 		return hoursReply(ctx, db, item.RestaurantID, item.Restaurant, q, args.Date, now)
 	default:
-		if currentFact.MatchString(q) && (priceFact.MatchString(q) || !strings.ContainsAny(q, "在哪位置")) {
-			return currentCardReply(ctx, db, item, q)
+		if !cardMarkedPrice.MatchString(q) && currentFact.MatchString(q) && (priceFact.MatchString(q) || !strings.ContainsAny(q, "在哪位置")) {
+			return currentCardReply(ctx, db, in, args, cardPriceRef(messageID, item), q)
 		}
-		return snapshotReply(snap, selected, positions)
+		return historicalCardReply(ctx, db, in, args, messageID, snap, selected, positions, !simpleCardLocation.MatchString(q))
 	}
 }
 
@@ -214,11 +243,8 @@ func referencedFact(ctx context.Context, db *sql.DB, in Request, args factArgs, 
 	if hoursQuestion.MatchString(q) {
 		return hoursReply(ctx, db, ref.RestaurantID, "", q, args.Date, now)
 	}
-	if ref.FoodID != "" && !strings.Contains(q, "当时") && (currentFact.MatchString(q) || args.Kind == "dish") {
-		if in.prices != nil && priceFact.MatchString(q) {
-			return referencedCurrentPrice(ctx, db, in, args, q)
-		}
-		return currentCardReply(ctx, db, card{FoodID: ref.FoodID, VariantID: ref.VariantID}, q)
+	if ref.FoodID != "" && !cardMarkedPrice.MatchString(q) && (currentFact.MatchString(q) || args.Kind == "dish" || priceFact.MatchString(q)) {
+		return currentCardReply(ctx, db, in, args, *ref, q)
 	}
 	raw, err := ref.Source(ctx, db, in.UserID, in.ConversationID)
 	if err != nil {
@@ -245,7 +271,7 @@ func referencedFact(ctx context.Context, db *sql.DB, in Request, args factArgs, 
 	if len(selected) != 1 {
 		return factReply("clarification", "这条历史消息无法唯一核实所问的卡片。请确认菜品和规格。"), nil
 	}
-	return snapshotReply(snap, selected, positions)
+	return historicalCardReply(ctx, db, in, args, ref.MessageID, snap, selected, positions, true)
 }
 
 func factPositions(q string, cards []card, kind string) []int {
@@ -278,10 +304,32 @@ func factPositions(q string, cards []card, kind string) []int {
 	return positions
 }
 
-func snapshotReply(snap answer, items []card, positions []int) (answer, error) {
+// An explicitly named dish must match the snapshot even when it contains only
+// one card. A named restaurant can rule out a matching dish.
+func namedHistoricalDishPositions(ctx context.Context, db *sql.DB, q, name string, cards []card) ([]int, error) {
+	// A venue name inside the dish name is not a separate venue qualifier.
+	otherText := strings.ReplaceAll(strings.ToLower(q), strings.ToLower(name), "")
+	venues, err := menu.RestaurantsMentioned(ctx, db, otherText, nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(venues) > 1 {
+		return nil, nil
+	}
+	var positions []int
+	for i, c := range cards {
+		if strings.EqualFold(c.Name, name) && (len(venues) == 0 || slices.Contains(venues, c.Restaurant)) {
+			positions = append(positions, i+1)
+		}
+	}
+	return positions, nil
+}
+
+func historicalCardReply(ctx context.Context, db *sql.DB, in Request, args factArgs, messageID string, snap answer, items []card, positions []int, includePrice bool) (answer, error) {
 	a := factReply("answer", "")
 	sources := map[string]bool{}
 	var lines []string
+	var prices []*int64
 	for i, c := range items {
 		label := c.Name
 		if c.Variant != nil {
@@ -291,7 +339,29 @@ func snapshotReply(snap answer, items []card, positions []int) (answer, error) {
 		if c.Location != nil && strings.TrimSpace(*c.Location) != "" {
 			location = "位置是" + strings.TrimSpace(*c.Location)
 		}
-		lines = append(lines, fmt.Sprintf("上次推荐的第 %d 道是%s的「%s」，%s，当时%s。", positions[i], c.Restaurant, label, location, factPrice(c.Price)))
+		line := fmt.Sprintf("上次推荐的第 %d 道是%s的「%s」，%s", positions[i], c.Restaurant, label, location)
+		if includePrice {
+			args.priceMode = priceSnapshot
+			ref := cardPriceRef(messageID, c)
+			if in.CardRef != nil {
+				ref = *in.CardRef
+			}
+			call := args
+			call.call.part += i
+			obs := observeCardPrice(ctx, db, in, ref, call)
+			if obs.err != nil {
+				return answer{}, obs.err
+			}
+			if obs.receipt.Status == "invalid_reference" {
+				reply, err := renderCardPrice(obs.receipt)
+				reply.usePrice(obs)
+				return reply, err
+			}
+			a.usePrice(obs)
+			prices = append(prices, obs.receipt.PriceFen)
+			line += "，当时" + formatCardPrice(obs.receipt.PriceFen)
+		}
+		lines = append(lines, line+"。")
 		for _, id := range c.SourceIDs {
 			sources[id] = true
 		}
@@ -308,12 +378,12 @@ func snapshotReply(snap answer, items []card, positions []int) (answer, error) {
 			delete(sources, src.ID)
 		}
 	}
-	if len(items) == 2 {
-		if items[0].Price == nil || items[1].Price == nil {
+	if includePrice && len(items) == 2 {
+		if prices[0] == nil || prices[1] == nil {
 			lines = append(lines, "有规格的价格未记录，无法计算差价。")
 		} else {
-			cents := math.Abs(math.Round(*items[0].Price*100) - math.Round(*items[1].Price*100))
-			lines = append(lines, fmt.Sprintf("当时的差价是 %.2f 元。", cents/100))
+			cents := max(*prices[0], *prices[1]) - min(*prices[0], *prices[1])
+			lines = append(lines, "当时的差价是 "+formatCardPrice(&cents)+"。")
 		}
 	}
 	a.Text = strings.Join(lines, "\n")
@@ -326,71 +396,37 @@ func factPrice(p *float64) string {
 	return fmt.Sprintf("%.2f 元", *p)
 }
 
-func referencedCurrentPrice(ctx context.Context, db *sql.DB, in Request, args factArgs, q string) (answer, error) {
-	ref := *in.CardRef
-	listVariants := strings.Contains(q, "规格") && !strings.Contains(q, "这个规格")
-	if ref.VariantID == "" && !listVariants {
-		// The existing venue-card link into a full menu can target a food
-		// without choosing a variant. Its answer lists the venue's variants.
-		raw, err := ref.Source(ctx, db, in.UserID, in.ConversationID)
-		if err != nil {
-			return answer{}, err
+func wantsAllCardVariants(q string) bool {
+	all := false
+	for _, clause := range factAndMealClauses.FindAllString(q, -1) {
+		clause = strings.TrimSpace(clause)
+		if onlyCardVariant.MatchString(clause) {
+			return false
 		}
-		_, listVariants, err = cardPriceSource(raw, ref)
-		if err != nil {
-			return answer{}, err
+		for _, match := range allCardVariants.FindAllStringIndex(clause, -1) {
+			if !rejectVariantList.MatchString(clause[:match[0]]) &&
+				!postponeVariantList.MatchString(clause[match[1]:]) {
+				all = true
+			}
 		}
 	}
-	if listVariants {
-		item, err := menu.ReadRestaurantDetail(ctx, db, ref.RestaurantID, ref.FoodID)
-		return currentDetailReply(item, err, card{}, q)
+	return all
+}
+
+func currentCardReply(ctx context.Context, db *sql.DB, in Request, args factArgs, ref conversation.CardRef, q string) (answer, error) {
+	args.priceMode = priceExact
+	if wantsAllCardVariants(q) {
+		args.priceMode = priceAll
+	} else if in.CardRef != nil && ref.VariantID == "" {
+		args.priceMode = priceNavigation
 	}
-	obs := in.prices.execute(ctx, ref, args, args.call)
+	obs := observeCardPrice(ctx, db, in, ref, args)
 	if obs.err != nil {
 		return answer{}, obs.err
 	}
 	reply, err := renderCardPrice(obs.receipt)
-	reply.priceObservation = obs.id
-	reply.awaitCommit = true
+	reply.usePrice(obs)
 	return reply, err
-}
-
-func currentCardReply(ctx context.Context, db *sql.DB, c card, q string) (answer, error) {
-	if c.FoodID == "" {
-		return factReply("clarification", "这张历史卡片没有菜品编号。请告诉我想查的餐厅和菜名。"), nil
-	}
-	d, err := menu.ReadDetail(ctx, db, c.FoodID)
-	return currentDetailReply(d, err, c, q)
-}
-
-func currentDetailReply(d menu.Detail, err error, c card, q string) (answer, error) {
-	if errors.Is(err, sql.ErrNoRows) {
-		return factReply("no_results", "当前菜单已找不到这张卡片对应的菜品。"), nil
-	}
-	if err != nil {
-		return answer{}, err
-	}
-	if d.Active && d.RestaurantActive && !d.ReviewHold {
-		var variants []menu.Variant
-		for _, v := range d.Variants {
-			if v.Active {
-				variants = append(variants, v)
-			}
-		}
-		d.Variants = variants
-		if c.VariantID != "" && priceFact.MatchString(q) && !strings.Contains(q, "规格") {
-			for _, v := range d.Variants {
-				if v.ID == c.VariantID {
-					d.Variants = []menu.Variant{v}
-					return dishReply([]menu.Detail{d})
-				}
-			}
-			a := factReply("answer", d.RestaurantName+"的「"+d.Name+"」中，上次推荐的规格已下架。")
-			_, err := a.addSources(map[string]bool{}, d.RestaurantSources, d.FoodSources)
-			return a, err
-		}
-	}
-	return dishReply([]menu.Detail{d})
 }
 
 func wholeFactName(ctx context.Context, db *sql.DB, q, name, kind string) (bool, error) {
@@ -449,6 +485,7 @@ func dishByName(ctx context.Context, db *sql.DB, name, q string) (answer, error)
 
 func dishReply(items []menu.Detail) (answer, error) {
 	a := factReply("answer", "")
+	a.awaitCommit = true
 	seen := map[string]bool{}
 	for _, d := range items[:min(6, len(items))] {
 		label := d.RestaurantName + "的「" + d.Name + "」"

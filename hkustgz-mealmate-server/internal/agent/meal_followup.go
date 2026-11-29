@@ -2,8 +2,6 @@ package agent
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -89,14 +87,16 @@ func (d *modelTurn) lookupFollowup(ctx context.Context, args factArgs) (answer, 
 	seen := map[string]bool{}
 	for i, part := range parts {
 		c := d.memory.cards[positions[i]-1]
+		partArgs := factArgs{Kind: "snapshot", Positions: []int{positions[i]}, call: args.call}
+		partArgs.call.part = i + 1
 		var a answer
 		var err error
 		if eggPriceQuestion.MatchString(routingText(part)) {
-			a, err = d.eggPrice(ctx, c)
+			a, err = d.eggPrice(ctx, c, partArgs)
 		} else {
 			in := t.in
 			in.Text = part
-			a, err = dialogFacts(ctx, t.db, in, factArgs{Kind: "snapshot", Positions: []int{positions[i]}}, t.now)
+			a, err = dialogFacts(ctx, t.db, in, partArgs, t.now)
 		}
 		if err != nil {
 			return answer{}, err
@@ -108,8 +108,14 @@ func (d *modelTurn) lookupFollowup(ctx context.Context, args factArgs) (answer, 
 		if i > 0 {
 			segment = "\n" + segment
 		}
-		result.say(t.in, segment)
-		result.streamed = true
+		result.priceObservations = append(result.priceObservations, a.priceObservations...)
+		result.awaitCommit = result.awaitCommit || a.awaitCommit
+		if result.awaitCommit {
+			result.Text += segment
+		} else {
+			result.say(t.in, segment)
+			result.streamed = true
+		}
 		d.factFocus = c.RestaurantID
 		d.factDish = c.Name
 	}
@@ -118,58 +124,36 @@ func (d *modelTurn) lookupFollowup(ctx context.Context, args factArgs) (answer, 
 
 var simpleCardLocation = regexp.MustCompile(`^(?:刚才)?第(?:[零一二两三四五六七八九十]+|[0-9]+)(?:家|个|道)(?:店|餐厅)?(?:在哪|在哪里|在哪儿|的位置)$`)
 
-func (d *modelTurn) eggPrice(ctx context.Context, c card) (answer, error) {
-	a := factReply("answer", c.Restaurant+"的「"+c.Name+"」这个规格未记录可核实的加蛋总价。")
-	food, err := menu.ReadDetail(ctx, d.meal.db, c.FoodID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return a, nil
+func (d *modelTurn) eggPrice(ctx context.Context, c card, args factArgs) (answer, error) {
+	in := d.meal.in
+	args.priceMode = priceAddon
+	obs := observeCardPrice(ctx, d.meal.db, in, cardPriceRef(d.memory.cardMessageID, c), args)
+	if obs.err != nil {
+		return answer{}, obs.err
 	}
-	if err != nil {
-		return answer{}, err
-	}
-	if !food.Active || !food.RestaurantActive || food.ReviewHold || food.RestaurantID != c.RestaurantID {
-		return a, nil
-	}
-	for _, v := range food.Variants {
-		if !v.Active || v.ID != c.VariantID || v.PriceYuan == nil {
-			continue
-		}
-		var egg *menu.Addon
-		for i := range v.Addons {
-			if v.Addons[i].Name == "加蛋" {
-				if egg != nil {
-					return a, nil
-				}
-				egg = &v.Addons[i]
-			}
-		}
-		if egg == nil || egg.Price == nil {
-			return a, nil
-		}
-		base, e := menu.PriceFen(*v.PriceYuan)
-		if e != nil {
-			return answer{}, e
-		}
-		extra, e := menu.PriceFen(*egg.Price)
-		if e != nil {
-			return answer{}, e
-		}
-		if extra > math.MaxInt64-base {
-			return a, nil
-		}
-		total := base + extra
-		a.Text = fmt.Sprintf("%s的「%s」当前 %.2f 元，加蛋 %.2f 元，一共 %.2f 元。", food.RestaurantName, food.Name, *v.PriceYuan, *egg.Price, float64(total)/100)
-		if b := d.memory.base().Budget; b != nil {
-			cap, e := menu.PriceFen(*b)
-			if e != nil {
-				return answer{}, e
-			}
-			if total > cap {
-				a.Text += fmt.Sprintf("比本餐预算多 %.2f 元。", float64(total-cap)/100)
-			}
-		}
-		_, err = a.addSources(map[string]bool{}, food.RestaurantSources, food.FoodSources, v.Sources, egg.Sources)
+	receipt := obs.receipt
+	if receipt.Status == "reference_mismatch" || receipt.Status == "invalid_reference" || receipt.Status == "unavailable" {
+		a, err := renderCardPrice(receipt)
+		a.usePrice(obs)
 		return a, err
 	}
+	a := factReply("answer", c.Restaurant+"的「"+c.Name+"」这个规格未记录可核实的加蛋总价。")
+	a.usePrice(obs)
+	if receipt.PriceFen == nil || receipt.AddonFen == nil || *receipt.AddonFen > math.MaxInt64-*receipt.PriceFen {
+		return a, nil
+	}
+	base, extra := *receipt.PriceFen, *receipt.AddonFen
+	total := base + extra
+	a.Text = fmt.Sprintf("%s的「%s」当前 %.2f 元，加蛋 %.2f 元，一共 %.2f 元。", receipt.RestaurantName, receipt.FoodName, float64(base)/100, float64(extra)/100, float64(total)/100)
+	if b := d.memory.base().Budget; b != nil {
+		cap, err := menu.PriceFen(*b)
+		if err != nil {
+			return answer{}, err
+		}
+		if total > cap {
+			a.Text += fmt.Sprintf("比本餐预算多 %.2f 元。", float64(total-cap)/100)
+		}
+	}
+	a.Sources = receipt.Sources
 	return a, nil
 }

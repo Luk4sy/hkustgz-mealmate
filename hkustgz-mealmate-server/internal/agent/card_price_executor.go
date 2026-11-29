@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +22,7 @@ const currentCardPrice = "get_current_price_by_card_ref"
 type priceCall struct {
 	model bool
 	id    string
+	part  int
 }
 
 type priceObservation struct {
@@ -32,6 +34,7 @@ type priceObservation struct {
 type cachedPrice struct {
 	ref         conversation.CardRef
 	args        string
+	mode        cardPriceMode
 	observation priceObservation
 }
 
@@ -42,7 +45,7 @@ type cardPriceExecutor struct {
 
 	mu    sync.Mutex
 	seq   uint64
-	calls map[string]cachedPrice
+	calls map[priceCall]cachedPrice
 }
 
 func newCardPriceExecutor(db *sql.DB, in Request) *cardPriceExecutor {
@@ -53,7 +56,7 @@ func newCardPriceExecutor(db *sql.DB, in Request) *cardPriceExecutor {
 		ref := *in.CardRef
 		trusted.CardRef = &ref
 	}
-	return &cardPriceExecutor{db: db, in: trusted, read: readCardPrice, calls: make(map[string]cachedPrice)}
+	return &cardPriceExecutor{db: db, in: trusted, read: readCardPrice, calls: make(map[priceCall]cachedPrice)}
 }
 
 func (e *cardPriceExecutor) execute(ctx context.Context, ref conversation.CardRef, args factArgs, call priceCall) priceObservation {
@@ -72,13 +75,15 @@ func (e *cardPriceExecutor) execute(ctx context.Context, ref conversation.CardRe
 	// their canonical encoding only in this turn, never in diagnostic output.
 	payload, _ := json.Marshal(args)
 	normalized := string(payload)
-	cached, found := e.calls[call.id]
+	cached, found := e.calls[call]
 	duplicate := call.id != "" && found
-	reused := duplicate && cached.ref == ref && cached.args == normalized
+	reused := duplicate && cached.ref == ref && cached.args == normalized && cached.mode == args.priceMode
 	if reused {
 		obs = cached.observation
 	}
-	logger := slog.Default().With("request_id", e.in.RequestID, "observation_id", obs.id)
+	logger := slog.Default().With("request_id", e.in.RequestID, "observation_id", obs.id,
+		"source_message_id", ref.MessageID, "source_restaurant_id", ref.RestaurantID,
+		"source_food_id", ref.FoodID, "source_variant_id", ref.VariantID, "price_scope", args.priceMode)
 	if call.id != "" {
 		logger = logger.With("tool_call_id", call.id)
 	}
@@ -90,9 +95,11 @@ func (e *cardPriceExecutor) execute(ctx context.Context, ref conversation.CardRe
 	case duplicate:
 		obs.receipt = priceReceipt{Status: "invalid_reference", Reason: "call_id_conflict"}
 	default:
-		obs.receipt, obs.err = e.read(ctx, e.db, e.in, ref)
+		in := e.in
+		in.priceMode = args.priceMode
+		obs.receipt, obs.err = e.read(ctx, e.db, in, ref)
 		if call.id != "" {
-			e.calls[call.id] = cachedPrice{ref, normalized, obs}
+			e.calls[call] = cachedPrice{ref, normalized, args.priceMode, obs}
 		}
 	}
 
@@ -107,6 +114,12 @@ func (e *cardPriceExecutor) execute(ctx context.Context, ref conversation.CardRe
 		if r.PriceFen != nil {
 			attrs = append(attrs, "price_fen", *r.PriceFen)
 		}
+		if r.AddonFen != nil {
+			attrs = append(attrs, "addon_price_fen", *r.AddonFen)
+		}
+		if len(r.Variants) > 0 {
+			attrs = append(attrs, "variant_count", len(r.Variants))
+		}
 		attrs = append(attrs, "source_ids", r.SourceIDs)
 	}
 	logger.Info("tool_execution", attrs...)
@@ -116,18 +129,42 @@ func (e *cardPriceExecutor) execute(ctx context.Context, ref conversation.CardRe
 	return obs
 }
 
+func cardPriceRef(messageID string, c card) conversation.CardRef {
+	return conversation.CardRef{MessageID: messageID, RestaurantID: c.RestaurantID, FoodID: c.FoodID, VariantID: c.VariantID}
+}
+
+func observeCardPrice(ctx context.Context, db *sql.DB, in Request, ref conversation.CardRef, args factArgs) priceObservation {
+	executor := in.prices
+	if executor == nil {
+		executor = newCardPriceExecutor(db, in)
+	}
+	return executor.execute(ctx, ref, args, args.call)
+}
+
+func (a *answer) usePrice(obs priceObservation) {
+	a.awaitCommit = true
+	a.priceObservations = append(a.priceObservations, obs.id)
+}
+
 func renderCardPrice(r priceReceipt) (answer, error) {
 	label := r.RestaurantName + "的「" + r.FoodName + "」"
 	var text string
 	switch r.Status {
-	case "priced", "price_unknown":
-		amount := "价格未记录"
-		if r.Status == "priced" {
-			if r.PriceFen == nil || *r.PriceFen < 0 {
-				return answer{}, errors.New("missing verified card price")
+	case "priced_variants":
+		var variants []string
+		for _, entry := range r.Variants {
+			amount := formatCardPrice(entry.PriceFen)
+			if entry.Name != nil && *entry.Name != "份" {
+				amount = *entry.Name + " " + amount
 			}
-			amount = fmt.Sprintf("%d.%02d 元", *r.PriceFen/100, *r.PriceFen%100)
+			variants = append(variants, amount)
 		}
+		text = label + "的菜单记录为" + strings.Join(variants, "、") + "。"
+	case "priced", "price_unknown":
+		if r.Status == "priced" && (r.PriceFen == nil || *r.PriceFen < 0) {
+			return answer{}, errors.New("missing verified card price")
+		}
+		amount := formatCardPrice(r.PriceFen)
 		if r.VariantName != nil {
 			amount = *r.VariantName + " " + amount
 		}
@@ -138,6 +175,8 @@ func renderCardPrice(r priceReceipt) (answer, error) {
 			return factReply("no_results", "当前菜单已找不到这张卡片对应的菜品。"), nil
 		case "variant_unavailable":
 			text = label + "中，上次推荐的规格已下架。"
+		case "variants_unavailable":
+			text = label + "目前没有可核实的在售规格。"
 		case "review_hold":
 			text = label + "正在核对，目前无法确认在售规格。"
 		case "restaurant_inactive", "food_inactive":
@@ -149,10 +188,19 @@ func renderCardPrice(r priceReceipt) (answer, error) {
 		return factReply("clarification", "当前菜单中的菜品与原餐厅不匹配，无法确认这张卡片的现价。"), nil
 	case "invalid_reference":
 		return factReply("clarification", "无法核实这张卡片所指的菜品和规格，请重新选择卡片。"), nil
+	case "variant_selection_required":
+		return factReply("clarification", "这道菜有多个在售规格，请选择一个规格，或询问全部规格。"), nil
 	default:
 		return answer{}, errors.New("card price lookup failed")
 	}
 	a := factReply("answer", text)
 	a.Sources = append(a.Sources, r.Sources...)
 	return a, nil
+}
+
+func formatCardPrice(fen *int64) string {
+	if fen == nil {
+		return "价格未记录"
+	}
+	return fmt.Sprintf("%d.%02d 元", *fen/100, *fen%100)
 }

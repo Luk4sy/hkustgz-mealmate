@@ -203,6 +203,7 @@ func (t *mealTurn) planAnswer(items []menu.Detail) (answer, error) {
 		if ok {
 			selected = meal.items
 			a.Text = fmt.Sprintf("共 %d 份，按已知规格合计 %.2f 元。", p.Count, float64(meal.total)/100)
+			a.awaitCommit = true
 		}
 	} else {
 		selected = rankedServings(pool, p.Count)

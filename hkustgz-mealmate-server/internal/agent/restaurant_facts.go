@@ -143,6 +143,7 @@ func restaurantFacts(ctx context.Context, db *sql.DB, in Request, args factArgs,
 		a.Text = fmt.Sprintf("%s收录了 %d 道菜，包括%s。", c.Name, len(items), strings.Join(c.Categories, "、"))
 		if low != nil {
 			a.Text += fmt.Sprintf(" 已收录规格的已知价格为 %.2f 至 %.2f 元。", *low, *high)
+			a.awaitCommit = true
 		}
 	}
 	err = a.addRestaurantAdvice(ctx, db, in, c.ID, now, sources)

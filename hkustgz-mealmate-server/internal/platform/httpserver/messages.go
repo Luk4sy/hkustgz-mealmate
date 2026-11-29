@@ -115,7 +115,7 @@ func (a *accounts) sendMessage(w http.ResponseWriter, r *http.Request) {
 	if err := send("accepted", map[string]string{"request_id": t.RequestID, "user_message_id": t.UserMessage, "assistant_message_id": t.AssistantMessage}); err != nil {
 		return
 	}
-	previewSent := false
+	var preview strings.Builder
 stream:
 	for {
 		select {
@@ -126,7 +126,7 @@ stream:
 				break stream
 			}
 			if update.Name == "text_delta" {
-				previewSent = true
+				preview.WriteString(update.Text)
 			}
 			if err := send(update.Name, update); err != nil {
 				return
@@ -141,14 +141,17 @@ stream:
 	streamOutcome.status = t.Status
 	switch t.Status {
 	case "completed":
-		if !previewSent {
-			var committed struct {
-				Text string `json:"text"`
-			}
-			if json.Unmarshal(t.Result, &committed) == nil && committed.Text != "" {
+		var committed struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(t.Result, &committed) == nil {
+			if suffix, ok := strings.CutPrefix(committed.Text, preview.String()); ok && suffix != "" {
+				committed.Text = suffix
+				streamOutcome.committedDeltaAttempted = true
 				if err = send("text_delta", committed); err != nil {
 					return
 				}
+				streamOutcome.committedDeltaWritten = true
 			}
 		}
 		streamOutcome.terminal = "result"

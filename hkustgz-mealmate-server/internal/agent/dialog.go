@@ -36,9 +36,7 @@ func newDialogue(db *sql.DB, clock func() time.Time, m model.Model, phase1 bool)
 			in.Budget = NewTurnBudget()
 		}
 		ctx = withTurnBudget(ctx, in.Budget)
-		if !phase1 && in.CardRef != nil && in.CardRef.FoodID != "" {
-			in.prices = newCardPriceExecutor(db, in)
-		}
+		in.prices = newCardPriceExecutor(db, in)
 		now := clock()
 		memory, err := loadDialogContext(ctx, db, in, now)
 		if err != nil {
@@ -112,8 +110,10 @@ func newDialogue(db *sql.DB, clock func() time.Time, m model.Model, phase1 bool)
 			emit(in, TextDelta, reply.Text)
 		}
 		result, err := json.Marshal(reply)
-		if err == nil && reply.priceObservation != "" && in.PriceObservation != nil {
-			in.PriceObservation(reply.priceObservation, true)
+		if err == nil && in.PriceObservation != nil {
+			for _, id := range reply.priceObservations {
+				in.PriceObservation(id, true)
+			}
 		}
 		return result, err
 	}
@@ -497,7 +497,8 @@ func (d *modelTurn) attempt(ctx context.Context, retry, requireSearch bool) (*an
 		// For a card price, the server can resolve the user's reference even
 		// when the model replies in prose instead of calling lookup_fact.
 		q := routingText(t.in.Text)
-		if cardPriceQuestion.MatchString(q) {
+		if cardPriceQuestion.MatchString(q) || t.in.CardRef != nil && t.in.CardRef.FoodID != "" &&
+			(priceFact.MatchString(q) || allCardVariants.MatchString(q)) {
 			if err := t.in.Budget.reserve(ctx, budgetTool); err != nil {
 				return nil, nil, nil, err
 			}

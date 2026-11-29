@@ -9,12 +9,25 @@ import (
 	"time"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/conversation"
+	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/menu"
+)
+
+type cardPriceMode string
+
+const (
+	priceExact      cardPriceMode = "original_variant"
+	priceAll        cardPriceMode = "all_variants"
+	priceNavigation cardPriceMode = "restaurant_menu"
+	priceSnapshot   cardPriceMode = "historical_snapshot"
+	priceAddon      cardPriceMode = "addon_total"
 )
 
 type priceReceipt struct {
 	Status   string
 	Reason   string
 	PriceFen *int64
+	AddonFen *int64
+	Variants []scopedVariantPrice
 	Currency string
 
 	RestaurantID   string
@@ -33,6 +46,11 @@ type priceReceipt struct {
 	OwnershipOK    bool
 	EntityOK       bool
 	MenuNavigation bool
+}
+
+type scopedVariantPrice struct {
+	Name     *string
+	PriceFen *int64
 }
 
 func (receipt priceReceipt) withStatus(status, reason string) priceReceipt {
@@ -60,10 +78,11 @@ func readCardPrice(ctx context.Context, db *sql.DB, in Request, ref conversation
 	if err := ctx.Err(); err != nil {
 		return receipt.readError(ctx, "database_read_failed", err)
 	}
-	if ref.MessageID == "" || ref.RestaurantID == "" || ref.FoodID == "" || ref.VariantID == "" {
+	if ref.MessageID == "" || ref.RestaurantID == "" || ref.FoodID == "" ||
+		ref.VariantID == "" && in.priceMode != priceAll && in.priceMode != priceNavigation && in.priceMode != priceSnapshot {
 		return receipt.withStatus("invalid_reference", "reference_fields_required"), nil
 	}
-	if in.CardRef == nil || *in.CardRef != ref || in.RequestID == "" || in.UserID == "" || in.ConversationID == "" {
+	if in.CardRef != nil && *in.CardRef != ref || in.RequestID == "" || in.UserID == "" || in.ConversationID == "" {
 		return receipt.withStatus("invalid_reference", "unbound_reference"), nil
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -74,9 +93,9 @@ func readCardPrice(ctx context.Context, db *sql.DB, in Request, ref conversation
 
 	receipt.ReferenceSQL = true
 	var stored []byte
-	err = tx.QueryRowContext(ctx, `SELECT r.reference_json
-		FROM turn_card_reference r
-		JOIN conversation_turn t ON t.request_id=r.request_id
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(r.reference_json,'null')
+		FROM conversation_turn t
+		LEFT JOIN turn_card_reference r ON r.request_id=t.request_id
 		JOIN conversation c ON c.id=t.conversation_id
 		WHERE t.request_id=? AND c.id=? AND c.user_id=? AND t.status='pending'`, in.RequestID, in.ConversationID, in.UserID).Scan(&stored)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -85,11 +104,11 @@ func readCardPrice(ctx context.Context, db *sql.DB, in Request, ref conversation
 	if err != nil {
 		return receipt.readError(ctx, "database_read_failed", err)
 	}
-	var bound conversation.CardRef
+	var bound *conversation.CardRef
 	if err := json.Unmarshal(stored, &bound); err != nil {
 		return receipt.readError(ctx, "invalid_stored_reference", err)
 	}
-	if bound != ref {
+	if (bound == nil) != (in.CardRef == nil) || bound != nil && *bound != ref {
 		return receipt.withStatus("invalid_reference", "admitted_reference_mismatch"), nil
 	}
 
@@ -105,13 +124,56 @@ func readCardPrice(ctx context.Context, db *sql.DB, in Request, ref conversation
 	if err != nil {
 		return receipt.readError(ctx, "invalid_source_snapshot", err)
 	}
-	if !displayed && !menuNavigation {
+	// Only an explicitly admitted click may use restaurant-menu navigation.
+	// A derived reference must be present in the authorized source itself.
+	if in.CardRef == nil {
+		menuNavigation = false
+	}
+	if !displayed && !menuNavigation || in.priceMode == priceNavigation && !menuNavigation {
 		return receipt.withStatus("invalid_reference", "card_not_displayed"), nil
 	}
 	receipt.ReferenceOK, receipt.MenuNavigation = true, menuNavigation
 	receipt.RestaurantID, receipt.FoodID, receipt.VariantID = ref.RestaurantID, ref.FoodID, ref.VariantID
 	receipt.Currency = "CNY"
-	return readScopedMenuPrice(ctx, tx, receipt)
+	if in.priceMode == priceSnapshot {
+		return readSnapshotPrice(ctx, raw, ref, receipt)
+	}
+	return readScopedMenuPrice(ctx, tx, receipt, in.priceMode)
+}
+
+func readSnapshotPrice(ctx context.Context, raw []byte, ref conversation.CardRef, r priceReceipt) (priceReceipt, error) {
+	var snap answer
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return r.readError(ctx, "invalid_source_snapshot", err)
+	}
+	groups := [][]card{snap.Cards, snap.Alternatives}
+	for _, venue := range snap.Restaurants {
+		groups = append(groups, venue.Preview)
+	}
+	var matches []card
+	for _, group := range groups {
+		for _, item := range group {
+			if item.RestaurantID == ref.RestaurantID && item.FoodID == ref.FoodID &&
+				(ref.VariantID == "" || item.VariantID == ref.VariantID) {
+				matches = append(matches, item)
+			}
+		}
+	}
+	if len(matches) != 1 {
+		return r.withStatus("invalid_reference", "card_not_unique"), nil
+	}
+	item := matches[0]
+	r.ReadAt, r.EntityOK, r.VariantID = time.Now().UTC(), true, item.VariantID
+	r.SourceIDs = item.SourceIDs
+	if item.Price == nil {
+		return r.withStatus("price_unknown", ""), nil
+	}
+	fen, err := menu.PriceFen(*item.Price)
+	if err != nil {
+		return r.readError(ctx, "invalid_snapshot_price", err)
+	}
+	r.PriceFen = &fen
+	return r.withStatus("priced", ""), nil
 }
 
 func cardPriceSource(raw []byte, ref conversation.CardRef) (displayed, menuNavigation bool, err error) {
@@ -135,7 +197,7 @@ func cardPriceSource(raw []byte, ref conversation.CardRef) (displayed, menuNavig
 	conflictingDisplay := false
 	for _, cards := range [][]foodRef{snap.Cards, snap.Alternatives} {
 		for _, c := range cards {
-			if c == exact {
+			if c == exact || exact.VariantID == "" && c.RestaurantID == exact.RestaurantID && c.FoodID == exact.FoodID {
 				return true, false, nil
 			}
 			conflictingDisplay = conflictingDisplay || c.FoodID == ref.FoodID
@@ -163,7 +225,7 @@ func cardPriceSource(raw []byte, ref conversation.CardRef) (displayed, menuNavig
 	return false, venuePresent && !conflictingDisplay, nil
 }
 
-func readScopedMenuPrice(ctx context.Context, tx *sql.Tx, receipt priceReceipt) (priceReceipt, error) {
+func readScopedMenuPrice(ctx context.Context, tx *sql.Tx, receipt priceReceipt, mode cardPriceMode) (priceReceipt, error) {
 	receipt.MenuSQL, receipt.ReadAt = true, time.Now().UTC()
 	var venueID, foodName, venueSources, foodSources string
 	var venueName sql.NullString
@@ -198,13 +260,17 @@ func readScopedMenuPrice(ctx context.Context, tx *sql.Tx, receipt priceReceipt) 
 	if err := json.Unmarshal([]byte(foodSources), &foodEvidence); err != nil {
 		return receipt.readError(ctx, "invalid_menu_sources", err)
 	}
+	if (mode == priceAll || mode == priceNavigation) && venueActive && foodActive && !reviewHold {
+		return readScopedVariants(ctx, tx, receipt, mode, venueEvidence, foodEvidence)
+	}
 	variant, unique, err := readCardPriceVariant(ctx, tx, receipt.RestaurantID, receipt.FoodID, receipt.VariantID, venueActive && foodActive && !reviewHold)
 	if err != nil {
 		return receipt.readError(ctx, "database_read_failed", err)
 	}
 	receipt.EntityOK = unique
 	var collected answer
-	ids, err := collected.addSources(map[string]bool{}, venueEvidence, foodEvidence, variant.Sources)
+	seen := map[string]bool{}
+	ids, err := collected.addSources(seen, venueEvidence, foodEvidence, variant.Sources)
 	if err != nil {
 		return receipt.readError(ctx, "invalid_menu_sources", err)
 	}
@@ -230,17 +296,91 @@ func readScopedMenuPrice(ctx context.Context, tx *sql.Tx, receipt priceReceipt) 
 	}
 	// Parse the stored JSON number directly so conversion to float64 cannot
 	// round away a cent before the integer receipt is produced.
-	amount, ok := new(big.Rat).SetString(string(variant.Price))
+	fen, err := cardPriceFen(variant.Price)
+	if err != nil {
+		return receipt.readError(ctx, "invalid_menu_price", err)
+	}
+	receipt.PriceFen = &fen
+	if mode == priceAddon {
+		var egg *menu.Addon
+		for i := range variant.Addons {
+			if variant.Addons[i].Name == "加蛋" {
+				if egg != nil {
+					return receipt.withStatus("addon_unavailable", "ambiguous_addon"), nil
+				}
+				egg = &variant.Addons[i]
+			}
+		}
+		if egg == nil || egg.Price == nil {
+			return receipt.withStatus("addon_unavailable", "addon_price_missing"), nil
+		}
+		extra, err := menu.PriceFen(*egg.Price)
+		if err != nil {
+			return receipt.readError(ctx, "invalid_menu_price", err)
+		}
+		extraIDs, err := collected.addSources(seen, egg.Sources)
+		if err != nil {
+			return receipt.readError(ctx, "invalid_menu_sources", err)
+		}
+		receipt.SourceIDs, receipt.Sources = append(ids, extraIDs...), collected.Sources
+		receipt.AddonFen = &extra
+	}
+	return receipt.withStatus("priced", ""), nil
+}
+
+func cardPriceFen(raw json.RawMessage) (int64, error) {
+	amount, ok := new(big.Rat).SetString(string(raw))
 	if !ok || amount.Sign() < 0 {
-		return receipt.readError(ctx, "invalid_menu_price", errors.New("invalid stored yuan amount"))
+		return 0, errors.New("invalid stored yuan amount")
 	}
 	amount.Mul(amount, big.NewRat(100, 1))
 	if !amount.IsInt() || !amount.Num().IsInt64() {
-		return receipt.readError(ctx, "invalid_menu_price", errors.New("stored yuan amount cannot be represented as integer fen"))
+		return 0, errors.New("stored yuan amount cannot be represented as integer fen")
 	}
-	fen := amount.Num().Int64()
-	receipt.PriceFen = &fen
-	return receipt.withStatus("priced", ""), nil
+	return amount.Num().Int64(), nil
+}
+
+func readScopedVariants(ctx context.Context, tx *sql.Tx, r priceReceipt, mode cardPriceMode, evidence ...[]json.RawMessage) (priceReceipt, error) {
+	var raw []byte
+	err := tx.QueryRowContext(ctx, "SELECT variants_json FROM food WHERE restaurant_id=? AND id=?", r.RestaurantID, r.FoodID).Scan(&raw)
+	if err != nil {
+		return r.readError(ctx, "database_read_failed", err)
+	}
+	var variants []cardPriceVariant
+	if err := json.Unmarshal(raw, &variants); err != nil {
+		return r.readError(ctx, "invalid_menu_variants", err)
+	}
+	var active []cardPriceVariant
+	for _, variant := range variants {
+		if variant.Active {
+			active = append(active, variant)
+		}
+	}
+	if len(active) == 0 {
+		return r.withStatus("unavailable", "variants_unavailable"), nil
+	}
+	if mode == priceNavigation && len(active) != 1 {
+		return r.withStatus("variant_selection_required", "multiple_variants"), nil
+	}
+	for _, v := range active {
+		entry := scopedVariantPrice{Name: v.Name}
+		if len(v.Price) != 0 && string(v.Price) != "null" {
+			fen, err := cardPriceFen(v.Price)
+			if err != nil {
+				return r.readError(ctx, "invalid_menu_price", err)
+			}
+			entry.PriceFen = &fen
+		}
+		r.Variants = append(r.Variants, entry)
+		evidence = append(evidence, v.Sources)
+	}
+	var collected answer
+	ids, err := collected.addSources(map[string]bool{}, evidence...)
+	if err != nil {
+		return r.readError(ctx, "invalid_menu_sources", err)
+	}
+	r.EntityOK, r.SourceIDs, r.Sources = true, ids, collected.Sources
+	return r.withStatus("priced_variants", ""), nil
 }
 
 type cardPriceVariant struct {
@@ -248,6 +388,7 @@ type cardPriceVariant struct {
 	Active  bool              `json:"active"`
 	Price   json.RawMessage   `json:"price_yuan"`
 	Sources []json.RawMessage `json:"sources"`
+	Addons  []menu.Addon      `json:"addons"`
 }
 
 func readCardPriceVariant(ctx context.Context, tx *sql.Tx, restaurant, food, variant string, readable bool) (cardPriceVariant, bool, error) {

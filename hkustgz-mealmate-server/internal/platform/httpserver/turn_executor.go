@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,6 +34,8 @@ type turnStream struct {
 type priceStreamOutcome struct {
 	status                             string
 	terminal                           string
+	committedDeltaAttempted            bool
+	committedDeltaWritten              bool
 	terminalAttempted, terminalWritten bool
 	doneAttempted, doneWritten         bool
 }
@@ -42,7 +45,8 @@ type priceStreamOutcome struct {
 type pricePublication struct {
 	mu                             sync.Mutex
 	requestID, assistantMessageID  string
-	observationID, selectedID      string
+	observations                   []string
+	selected                       map[string]bool
 	commitResult, persistedStatus  string
 	workerFinished, streamFinished bool
 	stream                         priceStreamOutcome
@@ -52,9 +56,14 @@ func (p *pricePublication) observe(id string, selected bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if selected {
-		p.selectedID = id
+		if p.selected == nil {
+			p.selected = make(map[string]bool)
+		}
+		p.selected[id] = true
 	}
-	p.observationID = id
+	if !slices.Contains(p.observations, id) {
+		p.observations = append(p.observations, id)
+	}
 }
 
 func (p *pricePublication) finishWorker(commit, status string) {
@@ -78,27 +87,28 @@ func (p *pricePublication) finishStream(outcome priceStreamOutcome) {
 }
 
 func (p *pricePublication) logIfFinished() {
-	if !p.workerFinished || !p.streamFinished || p.observationID == "" {
+	if !p.workerFinished || !p.streamFinished {
 		return
 	}
 	status := p.persistedStatus
 	if p.stream.status != "" {
 		status = p.stream.status
 	}
-	observedID, adoptedID := p.observationID, ""
-	if p.selectedID != "" {
-		observedID = p.selectedID
-		if status == "completed" && (p.commitResult == "committed" || p.commitResult == "recovered_completed") {
-			adoptedID = p.selectedID
+	for _, id := range p.observations {
+		adoptedID := ""
+		if p.selected[id] && status == "completed" && (p.commitResult == "committed" || p.commitResult == "recovered_completed") {
+			adoptedID = id
 		}
+		slog.Info("result_publication", "phase", "result_publication",
+			"request_id", p.requestID, "assistant_message_id", p.assistantMessageID,
+			"observation_id", id, "adopted_observation_id", adoptedID,
+			"commit_result", p.commitResult, "persisted_status", status, "status", status,
+			"sse_committed_delta_attempted", p.stream.committedDeltaAttempted,
+			"sse_committed_delta_written", p.stream.committedDeltaWritten,
+			"sse_terminal_event", p.stream.terminal, "sse_terminal_attempted", p.stream.terminalAttempted,
+			"sse_terminal_written", p.stream.terminalWritten, "sse_done_attempted", p.stream.doneAttempted,
+			"sse_done_written", p.stream.doneWritten)
 	}
-	slog.Info("result_publication", "phase", "result_publication",
-		"request_id", p.requestID, "assistant_message_id", p.assistantMessageID,
-		"observation_id", observedID, "adopted_observation_id", adoptedID,
-		"commit_result", p.commitResult, "persisted_status", status, "status", status,
-		"sse_terminal_event", p.stream.terminal, "sse_terminal_attempted", p.stream.terminalAttempted,
-		"sse_terminal_written", p.stream.terminalWritten, "sse_done_attempted", p.stream.doneAttempted,
-		"sse_done_written", p.stream.doneWritten)
 }
 
 func newTurnExecutor(db *sql.DB, run agent.Runner) *turnExecutor {
@@ -134,10 +144,7 @@ func (e *turnExecutor) submitCard(ctx context.Context, owner, id, client, text s
 		return turn, nil, err
 	}
 	updates := make(chan agent.Update, 64)
-	stream := &turnStream{updates: updates}
-	if ref != nil {
-		stream.price = &pricePublication{requestID: turn.RequestID, assistantMessageID: turn.AssistantMessage}
-	}
+	stream := &turnStream{updates: updates, price: &pricePublication{requestID: turn.RequestID, assistantMessageID: turn.AssistantMessage}}
 	// A slow subscriber can miss the suffix of the live preview. The committed
 	// result always carries the complete text. Never stall a turn on network I/O.
 	previewEnded := false

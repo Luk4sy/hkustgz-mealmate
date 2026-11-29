@@ -2,6 +2,8 @@
 
 源码基线为 `refactor/mealmate-agent-v2-audit@5d05450deb8e451efb81233d3863204f783bc553`。本次抽取一个只读操作 `get_current_price_by_card_ref`。点禾香档的卡后，即使该菜后来迁入北面馆，现价查询也只能核对禾香档原规格。[A 行为基准](a-baseline.md) · [架构审计](architecture-v2-audit.md)
 
+Stage 1 的 H1–H3 与 M1 整改边界见[整改报告](stage-1-remediation-report.md)。下文保留首次拆分的验证记录。
+
 ## 1. 从点击到发布
 
 ```mermaid

@@ -91,6 +91,7 @@ func (d *modelTurn) compareVenues(ctx context.Context) (answer, error) {
 		}
 	}
 	a := factReply("answer", "")
+	a.awaitCommit = true
 	seen := map[string]bool{}
 	add := func(s pricedServing) error {
 		_, err := a.addSources(seen, s.detail.RestaurantSources, s.detail.FoodSources, s.variant.Sources)

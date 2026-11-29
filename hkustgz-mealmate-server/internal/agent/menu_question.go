@@ -172,6 +172,6 @@ func (a *answer) describeDish(ctx context.Context, db *sql.DB, in Request, fullN
 	if len(items) > limit {
 		fmt.Fprintf(&text, "\n以上列出前 %d 条；可以用更具体的菜名缩小范围。", limit)
 	}
-	a.say(in, text.String())
+	a.Text += text.String()
 	return nil
 }

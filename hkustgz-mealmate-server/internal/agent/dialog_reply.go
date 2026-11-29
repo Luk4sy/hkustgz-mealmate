@@ -163,7 +163,7 @@ func (d *modelTurn) dietaryReply(ctx context.Context) (answer, error) {
 		if price.Text != "" {
 			safe.Text = price.Text + "\n" + safe.Text
 			safe.Sources = price.Sources
-			safe.priceObservation = price.priceObservation
+			safe.priceObservations = price.priceObservations
 			safe.awaitCommit = price.awaitCommit
 			break
 		}

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -33,7 +34,20 @@ func TestDialogFacts(t *testing.T) {
 	save("rec", "["+first+","+second+"]")
 	ask := func(owner, conv, q string, args factArgs, kind string, want, reject []string) answer {
 		t.Helper()
-		a, err := dialogFacts(t.Context(), db, Request{UserID: owner, ConversationID: conv, Text: q, Emit: func(u Update) {
+		var requestID string
+		if owner == "a" {
+			turn, _, err := conversation.Accept(t.Context(), db, owner, conv, rand.Text(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requestID = turn.RequestID
+			defer func() {
+				if err := conversation.Fail(t.Context(), db, requestID, conversation.Failure{Code: "fixture"}); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		a, err := dialogFacts(t.Context(), db, Request{UserID: owner, ConversationID: conv, RequestID: requestID, Text: q, Emit: func(u Update) {
 			if u.Name == TextDelta {
 				t.Fatal("facts emitted uncommitted text")
 			}

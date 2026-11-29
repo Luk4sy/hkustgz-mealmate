@@ -25,6 +25,7 @@ type dialogContext struct {
 	pending                 *conversation.PendingMeal
 	profile                 menu.PersonalCandidates
 	cards                   []card
+	cardMessageID           string
 	expired, expiredPending bool
 }
 
@@ -56,7 +57,7 @@ func loadDialogContext(ctx context.Context, db *sql.DB, in Request, now time.Tim
 		d.pending = nil
 		d.expiredPending = true
 	}
-	raw, err := conversation.LatestRecommendation(ctx, db, in.UserID, in.ConversationID)
+	messageID, raw, err := conversation.LatestRecommendationSource(ctx, db, in.UserID, in.ConversationID)
 	if err != nil {
 		return d, err
 	}
@@ -68,6 +69,7 @@ func loadDialogContext(ctx context.Context, db *sql.DB, in Request, now time.Tim
 			return d, err
 		}
 		d.cards = a.Cards
+		d.cardMessageID = messageID
 	}
 	return d, nil
 }
