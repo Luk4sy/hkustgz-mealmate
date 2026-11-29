@@ -152,7 +152,7 @@ func respond(w http.ResponseWriter, status int, v any, err error) {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			status, code = 404, "not_found"
-		case code == "settlement_pending":
+		case code == "settlement_pending" || code == "admission_pending":
 			status = http.StatusServiceUnavailable
 			w.Header().Set("Retry-After", "1")
 		case code == "invalid_input":

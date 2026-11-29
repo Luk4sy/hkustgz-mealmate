@@ -104,7 +104,7 @@ go run ./cmd/mealmate-v2 -dev-calculator -listen 127.0.0.1:8092 -provider http:/
 
 ## 原开发交付后的复审整改
 
-上文记录原开发阶段的工作树和实验证据。该批随后以 `a30e4a222969c4fd49f98d33d1a4155dd24c6059` 提交。复审修复分支 `fix/mealmate-v2-slice1-post-review` 自该提交建立，修复在工作区等待第二轮审查，尚无单独的修复提交 SHA。
+上文记录原开发阶段的工作树和实验证据。该批随后以 `a30e4a222969c4fd49f98d33d1a4155dd24c6059` 提交。第一批复审修复位于 `fix/mealmate-v2-slice1-post-review` 的 `b8599898cd1393c958c171dacc53de089e3b16be`。
 
 - 终态写入失败后转入服务生命周期内的恢复任务。新增 `TestSettlementRecoveryAfterDatabaseOutage`、`TestSettlementRecoveryShutdownAndRestart` 和 `TestSettlementRecoveryRequiresDurableFinish`，验证超出两秒的终态写故障、追加拒绝、关闭并重开 SQLite，以及工具自报成功但数据库仍活动的情况。
 - `delivery_state` 统一表达受理、本地分发、完整响应、未送达和不确定。新增 `TestInputDeliveryState`、`TestInputDeliveryHTTPFailure`、`TestInputDeliveryLegacyProjection`，覆盖 SSE、快照、历史、回放和旧数据。
@@ -112,3 +112,36 @@ go run ./cmd/mealmate-v2 -dev-calculator -listen 127.0.0.1:8092 -provider http:/
 - E7 `TestRuntimeE7CommitAcknowledgementLost` 在真实 SQLite COMMIT 成功后模拟驱动丢失确认。独立连接先看到结果持久化，再观察应用按原编号读回。原报告中的该项证据缺口现已有独立可复跑用例。
 
 本次 19 个原有顶层测试和 9 个新增顶层测试通过三轮竞态回归（84 次）。全量 Go、全量 race、vet、构建、gofmt、文档与差异检查均通过。逐文件清单、RED/GREEN、故障注入和完整检查结果见[整改证据包](MealMate-V2-Slice-1-Post-Review-Fix-Report.md)。运行时与前端展示语义见[技术设计](MealMate-V2-Technical-Design.md)。
+
+## E8/E9 受理提交确认
+
+第二轮独立复审发现 Start 和 Append 都可能在受理事务成功后丢失执行动作。补丁基于 `b8599898cd1393c958c171dacc53de089e3b16be`，位于本地分支 `fix/mealmate-v2-slice1-e8-e9-commit-ack`。当前为开发侧验证，下一轮独立复审及负责人签收均待进行。
+
+| 验证 | 结果 |
+| --- | --- |
+| RED，基线 `b859989` | Start 和 Append 的本机 HTTP 请求均返回 `503 execution_failed`，而独立连接已分别看到受理事件和追加记录。基线重放 Start 后仍为 running 且无模型请求。基线重放 Append 后，下次模型请求仍缺少第 2 条输入。 |
+| E8 · `TestRuntimeE8StartCommitAcknowledgementLost` | 6 个子场景。真实提交后只启动一次，已确认回滚时启动零次。读回暂不可用及受理事件损坏时返回可重试错误。核对了取消、持续读故障下的关闭和重启、历史、SSE 及重放。 |
+| E9 · `TestRuntimeE9AppendCommitAcknowledgementLost` | 6 个子场景。并发重放共享 seq 2，后续模型实际收到一个相同凭据的信封。核对相同 ID 的内容冲突、外键回滚、错误票据、关闭，以及入队后账本写失败。 |
+| 连续三轮 race | 2 个顶层测试 × 3，12 个子场景 × 3，36 次子场景全部通过。另行运行指定的 E7/E8/E9、结算恢复、输入送达和 Calculator 定向竞态回归，通过。 |
+| 全量 Go 与竞态 | `go test -count=1 ./...` 及 `go test -race -count=1 ./...` 全部通过。V2 HTTP 包分别为 5.827 秒和 9.461 秒。原后端 HTTP 包全量 race 为 290.220 秒。计入指定的单轮定向和这两项全量，每个 E8/E9 子场景在最终 Go 文件上执行了 6 次。 |
+| 关闭后的 goroutine | 另以临时 Go overlay 在两项持续读故障的关闭测试后采集 goroutine 栈，连续 3 轮均未检出待确认恢复、Worker、结算、SDK Session.Run 或受控模型请求协程残留。 |
+| 静态与文档检查 | `go vet ./...`、`go build ./...` 通过。5 个修改或新增的 Go 文件已 gofmt，全模块 `gofmt -l .` 输出为空。仓库检查器通过 42 份 Markdown。工作区及暂存区差异检查通过。 |
+
+E8 的关闭测试在独立读回持续失败时等待 Manager 退出，新 Manager 重开同一临时文件后按原编号读到一个 `server_interrupted` 终态。E9 在相同读故障下关闭，受控模型收到取消；已受理的第 2 条输入在快照、历史和重放中均为 `undelivered`。这些测试检查本次恢复协程随 Manager 退出。适用范围为同一独占 SQLite 文件、单 Manager 和开发态可控模型。
+
+从本补丁的 V2 工作树根目录复跑。测试所需的 SQLite 文件及端口由测试创建。
+
+```sh
+cd hkustgz-mealmate-server
+go test -race -count=3 -v ./internal/v2/httpapi -run '^TestRuntimeE[89]'
+go test -race -count=1 ./internal/v2/... -run 'TestRuntimeE7|TestRuntimeE8|TestRuntimeE9|TestSettlementRecovery|TestInputDelivery|TestCalculator'
+go test -count=1 ./...
+go test -race -count=1 ./...
+go vet ./...
+go build ./...
+gofmt -l .
+cd ..
+python3 scripts/ci/check_docs.py
+git diff --check
+git diff --cached --check
+```

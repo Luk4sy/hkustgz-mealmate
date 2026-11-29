@@ -21,8 +21,8 @@ import (
 	"github.com/mattn/go-sqlite3"
 )
 
-// Use the real driver for every statement. A trigger tags the transaction
-// that wrote completed, so an unrelated model/observation commit cannot arm the fault.
+// A SQLite trigger tags exactly the transaction under test. The barrier is
+// reached after native Commit returns, whether it committed or rolled back.
 type ackConnector struct {
 	dsn           string
 	committed     chan string
@@ -30,6 +30,10 @@ type ackConnector struct {
 	lost          atomic.Bool
 	readback      chan [2]string
 	successWrites atomic.Int32
+	writer        atomic.Pointer[ackConn]
+	reader        chan *ackConn
+	readOutage    atomic.Bool
+	nativeErr     error // published by the committed channel
 }
 
 func (p *ackConnector) Driver() driver.Driver { return &sqlite3.SQLiteDriver{} }
@@ -39,7 +43,7 @@ func (p *ackConnector) Connect(context.Context) (driver.Conn, error) {
 		return nil, err
 	}
 	c := &ackConn{SQLiteConn: raw.(*sqlite3.SQLiteConn), probe: p}
-	if err = c.RegisterFunc("e7_completed", func(id string) int {
+	if err = c.RegisterFunc("tag_commit", func(id string) int {
 		c.finalID = id
 		p.successWrites.Add(1)
 		return 1
@@ -71,22 +75,36 @@ type ackTx struct {
 }
 
 func (tx *ackTx) Commit() error {
-	if err := tx.Tx.Commit(); err != nil {
-		return err
-	}
+	err := tx.Tx.Commit()
 	p := tx.conn.probe
 	if tx.conn.finalID != "" && !p.lost.Load() {
+		p.writer.Store(tx.conn)
+		p.nativeErr = err
 		p.committed <- tx.conn.finalID
-		<-p.release // Let an independent read-only connection inspect the committed row.
+		<-p.release // Let an independent read-only connection inspect durable state.
 		p.lost.Store(true)
+		if err != nil {
+			return err // Real deferred foreign-key failure at COMMIT.
+		}
 		return errors.New("test: lost acknowledgement after successful native COMMIT")
 	}
-	return nil
+	return err
 }
 
 // This connection belongs only to the application. Capture the row it actually
 // scans after the driver's error, before the test calls any public read endpoint.
 func (c *ackConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+	// Limit the injected read outage to the admission receipt. Public history
+	// and cancellation can still observe the Run on the same SQLite file.
+	if c.probe.lost.Load() && strings.Contains(q, "v2_input") && strings.Contains(q, "v2_event") {
+		select {
+		case c.probe.reader <- c:
+		default:
+		}
+		if c.probe.readOutage.Load() {
+			return nil, errors.New("test: SQLite readback unavailable")
+		}
+	}
 	rows, err := c.SQLiteConn.QueryContext(ctx, q, args)
 	if err != nil {
 		return nil, err
@@ -118,8 +136,9 @@ func (r *ackRows) Next(values []driver.Value) error {
 	return nil
 }
 
-func TestRuntimeE7CommitAcknowledgementLost(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "slice1-e7.db")
+func setupAck(t *testing.T, model *controlled, config rt.Config, trigger string) (*fixture, *sql.DB, *ackConnector, func()) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "commit-ack.db")
 	seed, err := runs.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -133,25 +152,32 @@ func TestRuntimeE7CommitAcknowledgementLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = observer.Close() })
-	p := &ackConnector{dsn: u.String() + "?mode=rw&_foreign_keys=on&_busy_timeout=50&_txlock=immediate", committed: make(chan string, 1), release: make(chan struct{}), readback: make(chan [2]string, 1)}
+	p := &ackConnector{dsn: u.String() + "?mode=rw&_foreign_keys=on&_busy_timeout=50&_txlock=immediate", committed: make(chan string, 1), release: make(chan struct{}), readback: make(chan [2]string, 1), reader: make(chan *ackConn, 1)}
 	appDB := sql.OpenDB(p)
 	appDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = appDB.Close() })
-	_, err = appDB.Exec("CREATE TRIGGER e7_mark AFTER UPDATE OF status ON v2_run WHEN NEW.status='completed' BEGIN SELECT e7_completed(NEW.id); END")
+	_, err = appDB.Exec(trigger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := newModel()
-	manager, err := runs.NewManager(t.Context(), appDB, model, rt.WithDevelopmentCalculator(rt.Config{}))
+	manager, err := runs.NewManager(t.Context(), appDB, model, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(httpapi.DevelopmentHandler(manager, "test-token"))
 	t.Cleanup(func() { manager.Close(); server.Close() })
 	release := sync.OnceFunc(func() { close(p.release) })
-	defer release()
-	f := fixture{url: server.URL + "/api/v2", client: server.Client()}
+	t.Cleanup(release)
+	f := &fixture{url: server.URL + "/api/v2", client: server.Client(), db: appDB, manager: manager}
 	f.conversation = f.json(t, "POST", "/conversations", "{}", 201)["id"].(string)
+	return f, observer, p, release
+}
+
+func TestRuntimeE7CommitAcknowledgementLost(t *testing.T) {
+	model := newModel()
+	f, observer, p, release := setupAck(t, model, rt.WithDevelopmentCalculator(rt.Config{}),
+		"CREATE TRIGGER e7_mark AFTER UPDATE OF status ON v2_run WHEN NEW.status='completed' BEGIN SELECT tag_commit(NEW.id); END")
+	defer release()
 	f.start(t)
 	receive(t, model.requests).send(call("calc", "calculator", add))
 	fin := receive(t, model.requests)
