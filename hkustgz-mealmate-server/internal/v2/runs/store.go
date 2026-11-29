@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 
 	rt "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/runtime"
 	_ "github.com/mattn/go-sqlite3"
@@ -110,22 +109,42 @@ func emit(ctx context.Context, tx *sql.Tx, id, kind string, payload object) erro
 func id() string { return rand.Text() }
 
 type Snapshot struct {
-	MessageID    string   `json:"message_id,omitempty"`
-	Text         string   `json:"text,omitempty"`
-	HTTPAttempts int      `json:"http_attempts"`
-	ID           string   `json:"run_id"`
-	Conversation string   `json:"conversation_id"`
-	Status       string   `json:"status"`
-	Value        *float64 `json:"value,omitempty"`
-	Error        string   `json:"error_code,omitempty"`
-	Models       int      `json:"model_calls"`
-	Proposals    int      `json:"tool_proposals"`
+	SettlementPhase string       `json:"settlement_phase,omitempty"`
+	Inputs          []InputState `json:"inputs"`
+	MessageID       string       `json:"message_id,omitempty"`
+	Text            string       `json:"text,omitempty"`
+	HTTPAttempts    int          `json:"http_attempts"`
+	ID              string       `json:"run_id"`
+	Conversation    string       `json:"conversation_id"`
+	Status          string       `json:"status"`
+	Value           *float64     `json:"value,omitempty"`
+	Error           string       `json:"error_code,omitempty"`
+	Models          int          `json:"model_calls"`
+	Proposals       int          `json:"tool_proposals"`
 }
 
 func (m *Manager) Snapshot(ctx context.Context, owner, id string) (Snapshot, error) {
 	var s Snapshot
-	err := m.db.QueryRowContext(ctx, `SELECT r.id,r.conversation,r.status,r.value,r.message_id,r.text,r.error_code,r.models,r.proposals,(SELECT COALESCE(sum(http_attempts),0) FROM v2_model WHERE run_id=r.id) FROM v2_run r JOIN v2_conversation c ON c.id=r.conversation WHERE r.id=? AND c.owner=?`, id, owner).Scan(&s.ID, &s.Conversation, &s.Status, &s.Value, &s.MessageID, &s.Text, &s.Error, &s.Models, &s.Proposals, &s.HTTPAttempts)
-	return s, err
+	var inputJSON []byte
+	// A single SQLite statement keeps the Run and its ordered inputs in one snapshot.
+	err := m.db.QueryRowContext(ctx, `SELECT r.id,r.conversation,r.status,r.value,r.message_id,r.text,r.error_code,r.models,r.proposals,
+		(SELECT COALESCE(sum(http_attempts),0) FROM v2_model WHERE run_id=r.id),
+		(SELECT json_group_array(json_object('seq',seq,'state',state) ORDER BY seq) FROM v2_input WHERE run_id=r.id)
+		FROM v2_run r JOIN v2_conversation c ON c.id=r.conversation WHERE r.id=? AND c.owner=?`, id, owner).
+		Scan(&s.ID, &s.Conversation, &s.Status, &s.Value, &s.MessageID, &s.Text, &s.Error, &s.Models, &s.Proposals, &s.HTTPAttempts, &inputJSON)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if err := json.Unmarshal(inputJSON, &s.Inputs); err != nil {
+		return Snapshot{}, err
+	}
+	for i, input := range s.Inputs {
+		s.Inputs[i] = inputState(input.Seq, input.State)
+	}
+	if s.Status == "running" {
+		s.SettlementPhase = m.settlementPhase(owner, id)
+	}
+	return s, nil
 }
 func (m *Manager) Locate(ctx context.Context, owner, conv, client string) (Snapshot, error) {
 	var id string
@@ -145,20 +164,25 @@ func (m *Manager) History(ctx context.Context, owner, conv string) ([]object, er
 	if err := m.db.QueryRowContext(ctx, "SELECT 1 FROM v2_conversation WHERE id=? AND owner=?", conv, owner).Scan(&ok); err != nil {
 		return nil, err
 	}
-	rows, err := m.db.QueryContext(ctx, `SELECT id,seq,role,text,message_id FROM (SELECT r.rowid AS turn_no,r.id,i.seq,'user' AS role,i.text,r.id||'-'||i.seq AS message_id FROM v2_run r JOIN v2_input i ON i.run_id=r.id WHERE conversation=? UNION ALL
- SELECT rowid,id,accepted_rev+1,'assistant',text,message_id FROM v2_run WHERE conversation=? AND status='completed') ORDER BY turn_no,seq`, conv, conv)
+	rows, err := m.db.QueryContext(ctx, `SELECT id,seq,role,text,message_id,state FROM (SELECT r.rowid AS turn_no,r.id,i.seq,'user' AS role,i.text,r.id||'-'||i.seq AS message_id,i.state FROM v2_run r JOIN v2_input i ON i.run_id=r.id WHERE conversation=? UNION ALL
+ SELECT rowid,id,accepted_rev+1,'assistant',text,message_id,'' FROM v2_run WHERE conversation=? AND status='completed') ORDER BY turn_no,seq`, conv, conv)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []object{}
 	for rows.Next() {
-		var id, role, text, messageID string
+		var id, role, text, messageID, state string
 		var seq int
-		if err := rows.Scan(&id, &seq, &role, &text, &messageID); err != nil {
+		if err := rows.Scan(&id, &seq, &role, &text, &messageID, &state); err != nil {
 			return nil, err
 		}
-		out = append(out, object{"run_id": id, "role": role, "text": text, "id": messageID})
+		message := object{"run_id": id, "role": role, "text": text, "id": messageID}
+		if role == "user" {
+			message["input_seq"] = seq
+			message["delivery_state"] = inputState(seq, state).Delivery
+		}
+		out = append(out, message)
 	}
 	return out, rows.Err()
 }
@@ -184,6 +208,9 @@ func (m *Manager) Events(ctx context.Context, owner, id string, after int) ([]Ev
 		if err := rows.Scan(&e.Seq, &e.Kind, &e.Data); err != nil {
 			return nil, err
 		}
+		if err := projectLegacyInputEvent(&e); err != nil {
+			return nil, err
+		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -197,31 +224,11 @@ func terminal(ctx context.Context, tx *sql.Tx, id, status, code string) error {
 	if err != nil || n == 0 {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, "UPDATE v2_input SET state='undelivered' WHERE run_id=? AND state='queued' RETURNING seq", id)
-	if err != nil {
+	if err := transitionInputs(ctx, tx, id, 0, "queued", "undelivered"); err != nil {
 		return err
 	}
-	var lost []int
-	for rows.Next() {
-		var seq int
-		if err := rows.Scan(&seq); err != nil {
-			rows.Close()
-			return err
-		}
-		lost = append(lost, seq)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+	if err := transitionInputs(ctx, tx, id, 0, "dispatched", "uncertain"); err != nil {
 		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	slices.Sort(lost)
-	for _, seq := range lost {
-		if err := emit(ctx, tx, id, "input_state", object{"input_seq": seq, "state": "undelivered"}); err != nil {
-			return err
-		}
 	}
 	if status == "failed" {
 		if err := emit(ctx, tx, id, "error", object{"code": code}); err != nil {
@@ -261,13 +268,8 @@ func (l *live) BeginModel(ctx context.Context, inputs []rt.Input, inv string) (s
 		if _, err := tx.ExecContext(ctx, "INSERT INTO v2_model(run_id,model_no,input_rev,invocation_id) VALUES(?,?,?,?)", l.id, step.ModelNo, rev, inv); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE v2_input SET state='applied' WHERE run_id=? AND seq<=?", l.id, rev); err != nil {
+		if err := transitionInputs(ctx, tx, l.id, rev, "queued", "dispatched"); err != nil {
 			return err
-		}
-		for i := prior + 1; i <= rev; i++ {
-			if err := emit(ctx, tx, l.id, "input_state", object{"input_seq": i, "state": "applied"}); err != nil {
-				return err
-			}
 		}
 		return emit(ctx, tx, l.id, "progress", object{"stage": "model_request", "input_rev": rev, "model_no": step.ModelNo})
 	})

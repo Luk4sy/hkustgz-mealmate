@@ -62,13 +62,28 @@ flowchart LR
 | --- | --- | --- |
 | 模型、工具与回执 | `NewRunner` 返回 `runner.Runner`；`Run(ctx,userID,sessionID,message,opts...)` 返回事件通道。工具执行上下文与结果保留提供方 `toolCall.ID`，普通结果序列化为 `role=tool, ToolID=原ID`。 | 每 Run 一个 Runner、一次 Run；构造后断言 `runner.SteerableRunner` 接口；显式 `agent.WithRequestID(run_id)`，同时记录独立 `invocation_id`。E1 用上一步才生成的值核对下一次真实 SDK 模型请求和工具 ID。[Runner](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/runner/runner.go#L222) · [工具执行与回执](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/internal/flow/processor/functioncall.go#L3434) |
 | 终止 | `AfterToolResult.SkipSummarization` 可使工具结果设置 `EndInvocation`；空步、最终模型回复也可结束 flow。 | 仅持久化的 `finish` 成功时跳过总结；可纠正的调用返回普通观察，留在原 Run。E1/E4 验证无第二个 Runner、无提交的普通文本/通道关闭不能构成成功。[终止判断](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/internal/flow/processor/functioncall.go#L382) |
-| 追加 | `runner.SteerableRunner.EnqueueUserMessage(requestID,msg)`；关闭或未知的活动请求可返回 `ErrRunNotFound`。FIFO 在下一次模型循环开始前 drain。SDK 的 consumed 扩展标记只有状态，无业务消息编号。 | 按 `run_id` 鉴权和入队。为每条消息编码独立 `input_seq`；用**下一次实际 provider request** 确认送达，禁按文本相等去重。E2/E3 分别验证工具执行中追加，以及追加与 `finish` 同时发生。[队列入口](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/runner/runner.go#L1034) · [安全边界](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/internal/flow/llmflow/llmflow.go#L387) |
+| 追加 | `runner.SteerableRunner.EnqueueUserMessage(requestID,msg)`；关闭或未知的活动请求可返回 `ErrRunNotFound`。FIFO 在下一次模型循环开始前 drain。SDK 的 consumed 扩展标记只有状态，无业务消息编号。 | 按 `run_id` 鉴权和入队。为每条消息编码独立 `input_seq`；用**模型适配器收到的实际请求**绑定版本，提供方响应单独记证，禁按文本相等去重。E2/E3 分别验证工具执行中追加，以及追加与 `finish` 同时发生。[队列入口](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/runner/runner.go#L1034) · [安全边界](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/internal/flow/llmflow/llmflow.go#L387) |
 | 取消 | `ManagedRunner.Cancel(requestID)` 返回是否找到活跃请求。`WithDetachedCancel` 会改变父取消传播；`WithMaxRunDuration` 与更早父 deadline 共同限制执行。取消可使 flow 直接退出。 | 从 Service Context 派生 Run Context，保持父取消传播。浏览器连接只控制订阅。E5 验证工具/provider 观察 `ctx.Done()`、服务关闭以及持久化结果。[SDK 生命周期](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/runner/runner.go#L1015) |
 | 预算与错误 | `WithMaxLLMCalls` 按 invocation 计模型调用，`WithMaxToolIterations` 按含工具的模型回复计步，一步可有多个调用。未知工具在进入 `BeforeTool` 前解析；SDK 可修复 JSON、记录原始参数。 | 计数包住完整模型请求/原生工具提议，每个调用独立预留额度，含错误工具及 `finish`。E4/E6 证明计数、重试和日志脱敏。禁参数自动修补、并行工具、附加模型循环。[限额选项](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/agent/llmagent/option.go#L810) · [工具解析](https://github.com/trpc-group/trpc-agent-go/blob/v1.11.2/internal/flow/processor/functioncall.go#L2687) |
 
 **上下文。** SQLite 是会话记录的权威来源。每次建立空的 SDK 工作会话，以 `sessionID=run_id` 隔开临时轨迹；Go 组装当前会话最近的已发布问答、排序后的展示对象及源消息、当前任务与约束版本、登录用户已授权的偏好、校园时间与用户当前输入。截断旧对话时保留被指卡片与生效条件。历史问价和现价都绑定原餐厅、菜及规格。SDK 的 `WithMessages` 仅为空 session 播种一次，`WithInjectedContextMessages` 可装入本 Run 的结构化背景。当前消息只进入一次；按模型请求抓包核对。以统一模型读取中英文、增量修改和历史指代；Go 仅核对结构、引用、状态和来源。
 
-**运行与追加。** 受理事务保存原消息和 `running` Run。初始模型请求带输入版 1。追加请求与 `finish` 共用本 Run 的短临界区。追加先持久记录 `client_input_id` 与递增版本，再用 SDK 入队；入队失败需标记 `undelivered` 并明确通知，不能确认送达或放行旧版本。服务中断时按原 ID 恢复记录，未完成 Run 终结为 `interrupted` 错误。已入队和已送达分别记录；每次 provider 请求先核对其 role=user 信封及唯一输入凭据，固定请求编号与 input_rev；每个返回的 Call ID 绑定原请求编号及版本。finish 不接受模型自报版本。`finish` 只接受该回复的版本等于最新已受理且已送达版本。版本落后时退回 `input_changed` 观察，由原循环先处理队列；终态提交先完成则追加返回 `409 run_closed`，保留可重新发送的文本。所有接收的输入都能查到最终处理状态。
+**运行与追加。** 受理事务保存消息和 `running` Run。追加先持久化客户编号与递增版本，再进入 SDK 队列。每次模型请求核对用户信封内的序号和随机凭据，记录本地分发版本。返回的 Call ID 绑定产生它的请求。`finish` 只接受该请求版本、最新已受理版本和实际分发版本三者一致的提议。版本落后返回 `input_changed`，让模型在同一 Run 处理新输入。终态已确定后新追加返回 `409 run_closed`。
+
+**输入状态。** 前端从追加回执、Run 快照的 `inputs[]`、历史用户消息，以及 SSE 的 `accepted` / `input_state` 读取 `delivery_state`。旧 `state=applied` 与 `applied_rev` 仅表示本地适配器请求进度。`response_received` 表示包含这条输入的某次请求已有完整提供方答复。业务提议的有效性、模型是否理解用户各自独立。
+
+| 可观察状态 | 证据 | 建议页面文案 |
+| --- | --- | --- |
+| `accepted` | 服务端已持久受理，可能仍在队列 | 已发送 |
+| Run 活跃，收到 `progress(stage=model_request)` | 工作线程已发起逻辑模型步骤 | Agent 正在处理 |
+| `dispatched` | 输入进入本地模型适配器的请求，远端收讫未知 | 新条件已进入模型处理流程 |
+| `response_received` | 收到该请求的完整助手响应，业务核验尚可拒绝该提议 | 已收到模型响应 |
+| `undelivered` | Run 结束时，该输入仍在队列 | 新条件未送达 |
+| `uncertain` | 已分发，终态前缺少有效响应凭据，或历史库仅存旧 `applied` | 新条件送达状态不确定 |
+
+**终态恢复。** 执行中的 Run 由 active 表持有 SDK Session。Runner 退出后释放执行资源，将原 Run ID、归属和预期终态转交收尾任务。每轮均读回数据库，包括工具声称已经成功的轮次。若工具自报成功而行仍活动，则以 `failed/missing_finish` 收尾。首次核对时为 `settling`。SQLite 暂时不可写或无法读回时进入 `recovering`，服务存活期间按退避重试。追加在此期间返回 `503 settlement_pending`，带 `Retry-After`。若快照仍为 `running` 且含 `settlement_phase`，页面显示“正在保存结果”。单次事务尝试受独立 250ms 截止时间约束，重试间隔从 25ms 增长至最多 1 秒。关服停止后续重试并等待退出。下次启动通过已持久的 Run 行恢复，遗留活动轮次收尾为 `failed/server_interrupted`。成功和先前已终结的行只读回。
+
+**开发工具。** `runtime.Config.Tools` 是受信 Go 装配提供的定义列表，控制 SDK 可见声明、参数预检和执行。默认集合为空。测试和要求 `-dev-calculator` 的本地命令显式调用 `WithDevelopmentCalculator`，成对注册 Calculator 及其算术 `finish`。后续业务工具通过自己的定义注册。
 
 **预算建议值。** 切片一初值为每 Run 8 次逻辑模型调用、8 个独立工具提议（含 `finish`）、1 次核验后重选、45 秒总时限。用 SDK 双限额兜底，模型适配层预留每次模型调用及每批工具额度；重复调用也计尝试，执行按 Call ID 去重。模型每份响应最多一个工具调用。完整响应在 SDK 派发前计数并预检；多调用整批拒绝，finish 单独调用。可恢复校验用普通回执纠正；无法安全配对的畸形协议以明确错误结束。SDK HTTP 重试单独计数，初始禁自动重试，超时继承剩余时间。额度不足不得再查或新开 Run；切片三根据真实任务完成率和耗时调整这些工程初值。
 
@@ -125,7 +140,7 @@ sequenceDiagram
 2. 使用 `database/sql` 独占连接，条件更新活跃轮次先占 SQLite 写者，再在同一短事务内重读餐厅、所属菜、原规格、整数分价、营业、状态标记、有效限制及已授权偏好版本。此时为事实时点。锁内不调用网络或模型；锁竞争服从 Run deadline。参考已有写者预留、回滚、恢复原连接设置的实现。[事务与读回](../../hkustgz-mealmate-server/internal/conversation/finish.go)
 3. 全部通过正常提交；部分通过发布通过的子集并解释数量；全部失效且仍有重选额度则回滚返回纠正，同一 SDK Run 重新选择。无法形成推荐时，已执行查询且证实无匹配才用 `no_results`，证据不足给有针对性的说明；数据库故障走失败终态。价格未知在目录/比较中显示未知，不能进入有预算的正式匹配。近似项单列 `alternatives[]`，逐项带 `unmet[]`，不计入正式匹配、不改用户条件。
 4. CAS 核对活动 Run 和输入版本，写不可变结果、助手消息、已展示 ID 顺序、更新后的临时条件、`result` 和 `done` 事件；全部 COMMIT 后通知订阅者。可提前发真实进度或工具活动摘要。模型文本片段、未提交价格和卡片均不直接映射成公开事件。
-5. **取消竞争**由最终持久化裁定。取消入口先登记停止意向并广播 Run Context，正在运行的工具可立即退出。终态更新互斥，只允许从活动状态迁移。取消的终态条件更新先于提交时，核验不能再写成功；提交前最后一次检查观察到取消也须回滚；若 COMMIT 已成功则取消返回已完成结果。COMMIT 已发出而结果未知时，在有界独立清理 Context 以原 `run_id` 读回，已完成则仅重放、已取消/失败则保留。读回明确仍活动才可 CAS 失败或取消，库暂不可读则返回待定位并继续有限恢复。SDK 通道关闭与超时均不能覆盖已提交结果。
+5. **取消竞争**由最终持久化裁定。取消入口先登记停止意向并广播 Run Context，正在运行的工具可立即退出。终态更新互斥，只允许从活动状态迁移。取消的终态条件更新先于提交时，核验不能再写成功；提交前最后一次检查观察到取消也须回滚；若 COMMIT 已成功则取消返回已完成结果。COMMIT 已发出而结果未知时，在有界独立清理 Context 以原 `run_id` 读回，已完成则仅重放、已取消/失败则保留。读回明确仍活动才可 CAS 失败或取消，库暂不可读则保留轻量恢复任务，在服务生命周期内继续重试。SDK 通道关闭与超时均不能覆盖已提交结果。
 6. 重启时先核对持久化终态，单实例独占服务后将遗留活动轮次 CAS 为 `failed/server_interrupted`，标记未消费追加消息。已完成结果在历史与重放中相同。失败后主动再试用新客户端编号和原实体引用。每次定位、重放、重试均重新校验所有权。
 
 ## 6. HTTP、SSE 与桌面应用

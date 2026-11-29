@@ -109,6 +109,13 @@ func (m guardModel) GenerateContent(ctx context.Context, q *model.Request) (<-ch
 			if resp == nil {
 				return nil, s.fail(Fault("provider_error"))
 			}
+			// Receipt of a complete provider response is a transport fact, independent
+			// of whether its proposed action passes our business preflight.
+			if isProviderCompletion(resp) {
+				if err := s.ledger.ResponseReceived(ctx, step); err != nil {
+					return nil, s.fail(err)
+				}
+			}
 			if err := s.accountFrame(ctx, step, resp); err != nil {
 				return nil, s.fail(err)
 			}
@@ -126,6 +133,21 @@ func (m guardModel) GenerateContent(ctx context.Context, q *model.Request) (<-ch
 	}
 }
 
+// Slice 1 uses non-streaming Chat Completions. Dispatch alone, SDK error/
+// delta frames, or a nominally "done" frame without an assistant choice
+// provide no successful-response witness.
+func isProviderCompletion(r *model.Response) bool {
+	if r.Error != nil || !r.Done || r.IsPartial || r.Object != model.ObjectTypeChatCompletion || len(r.Choices) == 0 {
+		return false
+	}
+	for _, c := range r.Choices {
+		if c.Message.Role != model.RoleAssistant || c.FinishReason == nil || *c.FinishReason == "" {
+			return false
+		}
+	}
+	return true
+}
+
 // Account for visible proposals before protocol validation or SDK dispatch.
 func (s *Session) accountFrame(ctx context.Context, step Step, r *model.Response) error {
 	var calls []model.ToolCall
@@ -137,6 +159,12 @@ func (s *Session) accountFrame(ctx context.Context, step Step, r *model.Response
 	}
 	if len(calls) == 0 {
 		return nil
+	}
+	// Keep provider-controlled unknown names out of the durable diagnostic ledger.
+	for i := range calls {
+		if _, ok := s.tools[calls[i].Function.Name]; !ok {
+			calls[i].Function.Name = "unknown"
+		}
 	}
 	used, err := s.ledger.RecordCalls(ctx, step, calls)
 	if err != nil {
@@ -151,7 +179,7 @@ func (s *Session) accountFrame(ctx context.Context, step Step, r *model.Response
 	return nil
 }
 func (s *Session) preflight(step Step, r *model.Response) error {
-	if r == nil {
+	if r == nil || !isProviderCompletion(r) {
 		return Fault("invalid_model_response")
 	}
 	var proposals []model.ToolCall
@@ -175,7 +203,8 @@ func (s *Session) preflight(step Step, r *model.Response) error {
 	if c.ID == "" || len(c.ID) > 128 || c.Type != "function" {
 		return Fault("invalid_tool_call")
 	}
-	if c.Function.Name != "calculator" && c.Function.Name != "finish" {
+	def, ok := s.tools[c.Function.Name]
+	if !ok {
 		return Fault("unknown_tool")
 	}
 	if !json.Valid(c.Function.Arguments) {
@@ -189,7 +218,7 @@ func (s *Session) preflight(step Step, r *model.Response) error {
 		}
 		return nil
 	}
-	s.calls[c.ID] = &binding{name: c.Function.Name, step: step, args: bytes.Clone(c.Function.Arguments), invalid: !validArguments(c)}
+	s.calls[c.ID] = &binding{name: c.Function.Name, step: step, args: bytes.Clone(c.Function.Arguments), invalid: !def.Validate(c.Function.Arguments)}
 	return nil
 }
 func sameArguments(a, b []byte) bool {
@@ -198,17 +227,4 @@ func sameArguments(a, b []byte) bool {
 	}
 	var x, y map[string]any
 	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
-}
-func validArguments(c model.ToolCall) bool {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(c.Function.Arguments, &fields) != nil {
-		return false
-	}
-	if c.Function.Name == "finish" {
-		var id string
-		return len(fields) == 1 && json.Unmarshal(fields["obs_id"], &id) == nil && id != ""
-	}
-	var op string
-	var a, b *float64
-	return len(fields) == 3 && json.Unmarshal(fields["op"], &op) == nil && (op == "add" || op == "sub" || op == "mul" || op == "div") && json.Unmarshal(fields["a"], &a) == nil && a != nil && json.Unmarshal(fields["b"], &b) == nil && b != nil
 }

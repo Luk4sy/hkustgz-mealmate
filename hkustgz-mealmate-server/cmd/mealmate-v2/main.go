@@ -83,7 +83,7 @@ func serve(ctx context.Context, args []string) error {
 	defer db.Close()
 	// Restrict this developer-only provider to the explicitly configured endpoint.
 	client := &http.Client{Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	m, err := runs.NewManager(ctx, db, rt.NewProvider(*modelName, "local-test", u.String(), client, 0), rt.Config{})
+	m, err := runs.NewManager(ctx, db, rt.NewProvider(*modelName, "local-test", u.String(), client, 0), rt.WithDevelopmentCalculator(rt.Config{}))
 	if err != nil {
 		return err
 	}

@@ -21,11 +21,7 @@ func (l *live) RecordCalls(ctx context.Context, s rt.Step, calls []model.ToolCal
 			return err
 		}
 		for _, c := range calls {
-			tool := c.Function.Name
-			if tool != "calculator" && tool != "finish" {
-				tool = "unknown"
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO v2_call VALUES(?,?,?,?,?,?)", l.id, s.ModelNo, s.Rev, s.Invocation, c.ID, tool); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO v2_call VALUES(?,?,?,?,?,?)", l.id, s.ModelNo, s.Rev, s.Invocation, c.ID, c.Function.Name); err != nil {
 				return err
 			}
 		}

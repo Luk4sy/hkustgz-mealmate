@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"sync"
 	"time"
 
@@ -57,16 +56,14 @@ func Rejected(code string) Receipt { return Receipt{Status: "not_executed", Code
 
 type Ledger interface {
 	BeginModel(context.Context, []Input, string) (Step, error)
+	ResponseReceived(context.Context, Step) error
 	RecordHTTP(context.Context, Step) error
 	RecordCalls(context.Context, Step, []model.ToolCall) (int, error)
 	Observe(context.Context, Step, string, float64) (Receipt, error)
 	Finish(context.Context, Step, string) (Receipt, error)
 }
-type Arguments struct {
-	Op   string
-	A, B float64
-}
 type Config struct {
+	Tools                 []ToolDefinition
 	Timeout               time.Duration
 	ModelLimit, ToolLimit int
 	Calculate             func(context.Context, Arguments) (float64, error)
@@ -82,35 +79,7 @@ func (c Config) Defaults() Config {
 	if c.ToolLimit <= 0 {
 		c.ToolLimit = 8
 	}
-	if c.Calculate == nil {
-		c.Calculate = Calculate
-	}
 	return c
-}
-func Calculate(ctx context.Context, a Arguments) (float64, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	var n float64
-	switch a.Op {
-	case "add":
-		n = a.A + a.B
-	case "sub":
-		n = a.A - a.B
-	case "mul":
-		n = a.A * a.B
-	case "div":
-		if a.B == 0 {
-			return 0, Fault("undefined_result")
-		}
-		n = a.A / a.B
-	default:
-		return 0, Fault("invalid_arguments")
-	}
-	if math.IsInf(n, 0) || math.IsNaN(n) {
-		return 0, Fault("undefined_result")
-	}
-	return n, nil
 }
 
 type binding struct {
@@ -126,6 +95,7 @@ type Session struct {
 	provider  model.Model
 	sdk       runner.SteerableRunner
 	mu        sync.Mutex
+	tools     map[string]ToolDefinition
 	calls     map[string]*binding
 	failure   error
 	committed bool
@@ -141,10 +111,21 @@ func New(provider model.Model, ledger Ledger, config Config) (*Session, error) {
 		}
 		return nil, nil
 	})
-	calc := &nativeTool{s, "calculator", "Arithmetic: op add/sub/mul/div and finite numbers a,b.", []string{"op", "a", "b"}}
-	end := &nativeTool{s, "finish", "Commit a verified calculator observation using its obs_id.", []string{"obs_id"}}
-	a := llmagent.New("calculator", llmagent.WithModel(guardModel{s}), llmagent.WithTools([]tool.Tool{calc, end}), llmagent.WithToolCallbacks(callbacks), llmagent.WithEnableParallelTools(false), llmagent.WithMaxLLMCalls(s.config.ModelLimit), llmagent.WithMaxToolIterations(s.config.ToolLimit), llmagent.WithGenerationConfig(model.GenerationConfig{Stream: false}), llmagent.WithInstruction("Read the user text in each authenticated input envelope. Use one native tool call at a time. Finish with the current observation ID."))
-	r := runner.NewRunner("mealmate-v2-development", a)
+	s.tools = make(map[string]ToolDefinition, len(config.Tools))
+	var registered []tool.Tool
+	for _, def := range config.Tools {
+		name := def.Declaration.Name
+		if name == "" || def.Validate == nil || def.Execute == nil {
+			return nil, Fault("invalid_tool_registration")
+		}
+		if _, exists := s.tools[name]; exists {
+			return nil, Fault("duplicate_tool_registration")
+		}
+		s.tools[name] = def
+		registered = append(registered, &nativeTool{s: s, definition: def})
+	}
+	a := llmagent.New("mealmate-v2", llmagent.WithModel(guardModel{s}), llmagent.WithTools(registered), llmagent.WithToolCallbacks(callbacks), llmagent.WithEnableParallelTools(false), llmagent.WithMaxLLMCalls(s.config.ModelLimit), llmagent.WithMaxToolIterations(s.config.ToolLimit), llmagent.WithGenerationConfig(model.GenerationConfig{Stream: false}), llmagent.WithInstruction("Read the user text in each authenticated input envelope. Use one declared native tool at a time. Only a registered finish tool can commit a result."))
+	r := runner.NewRunner("mealmate-v2", a)
 	var ok bool
 	s.sdk, ok = r.(runner.SteerableRunner)
 	if !ok {
@@ -191,27 +172,26 @@ func (s *Session) fail(err error) error {
 	return err
 }
 
-type nativeTool struct {
-	s                 *Session
-	name, description string
-	keys              []string
+// ToolDefinition is trusted Go assembly. The same registration controls SDK
+// declarations, proposal preflight and execution.
+type ToolDefinition struct {
+	Declaration tool.Declaration
+	Validate    func(json.RawMessage) bool
+	Execute     func(context.Context, Ledger, Step, string, json.RawMessage) (Receipt, error)
 }
 
-func (t *nativeTool) Declaration() *tool.Declaration {
-	// Keep the SDK transcript schema permissive on value types so a bad call and its
-	// matching correction remain in history. The complete batch is strictly preflighted.
-	props := map[string]*tool.Schema{}
-	for _, k := range t.keys {
-		props[k] = &tool.Schema{}
-	}
-	return &tool.Declaration{Name: t.name, Description: t.description, InputSchema: &tool.Schema{Type: "object", Properties: props}}
+type nativeTool struct {
+	s          *Session
+	definition ToolDefinition
 }
+
+func (t *nativeTool) Declaration() *tool.Declaration { return &t.definition.Declaration }
 func (t *nativeTool) Call(ctx context.Context, args []byte) (any, error) {
 	s := t.s
 	id, ok := tool.ToolCallIDFromContext(ctx)
 	s.mu.Lock()
 	b := s.calls[id]
-	if !ok || b == nil || b.name != t.name || !sameArguments(b.args, args) {
+	if !ok || b == nil || b.name != t.definition.Declaration.Name || !sameArguments(b.args, args) {
 		s.mu.Unlock()
 		return nil, s.fail(Fault("unbound_call"))
 	}
@@ -228,25 +208,8 @@ func (t *nativeTool) Call(ctx context.Context, args []byte) (any, error) {
 		return nil, ctx.Err()
 	case b.invalid:
 		result = Rejected("invalid_arguments")
-	case t.name == "finish":
-		var input struct {
-			ID string `json:"obs_id"`
-		}
-		_ = json.Unmarshal(args, &input)
-		result, err = s.ledger.Finish(ctx, b.step, input.ID)
 	default:
-		var input Arguments
-		_ = json.Unmarshal(args, &input)
-		var value float64
-		value, err = s.config.Calculate(ctx, input)
-		if err == nil {
-			result, err = s.ledger.Observe(ctx, b.step, id, value)
-		} else if code := Code(err); code == "undefined_result" || code == "invalid_arguments" {
-			result = Rejected(code)
-			err = nil
-		} else {
-			err = Fault("tool_failed")
-		}
+		result, err = t.definition.Execute(ctx, s.ledger, b.step, id, args)
 	}
 	if err != nil {
 		return nil, s.fail(err)
@@ -255,7 +218,7 @@ func (t *nativeTool) Call(ctx context.Context, args []byte) (any, error) {
 	defer s.mu.Unlock()
 	result.InputRev = b.step.Rev
 	b.receipt = &result
-	if t.name == "finish" && result.Status == "committed" {
+	if t.definition.Declaration.Name == "finish" && result.Status == "committed" {
 		s.committed = true
 	}
 	return result, nil

@@ -101,3 +101,14 @@ go run ./cmd/mealmate-v2 -dev-calculator -listen 127.0.0.1:8092 -provider http:/
 本轮覆盖开发入口、临时数据库与本地模型端点。开发进程使用单个本地身份与独占 SQLite 文件，依赖 macOS/Linux 文件锁。Windows 和线上 DeepSeek 均未经本轮验证。延迟外键用例已触发真实 COMMIT 失败。SQLite 持久提交成功但驱动丢失确认的故障窗口，本轮检查了原 run_id 读回及防覆盖实现，尚未独立注入该类驱动故障。
 
 切片二仍需负责人授权。其 RED 阶段由团队按 `food_id` 人工确定正餐、主食、饮品、小吃、配菜、调料、非餐品、未知八类映射。待核实和未知项保持未知，不能由模型提升为正餐。真实菜单、推荐事实核验和线上模型效果均由对应切片验收。
+
+## 原开发交付后的复审整改
+
+上文记录原开发阶段的工作树和实验证据。该批随后以 `a30e4a222969c4fd49f98d33d1a4155dd24c6059` 提交。复审修复分支 `fix/mealmate-v2-slice1-post-review` 自该提交建立，修复在工作区等待第二轮审查，尚无单独的修复提交 SHA。
+
+- 终态写入失败后转入服务生命周期内的恢复任务。新增 `TestSettlementRecoveryAfterDatabaseOutage`、`TestSettlementRecoveryShutdownAndRestart` 和 `TestSettlementRecoveryRequiresDurableFinish`，验证超出两秒的终态写故障、追加拒绝、关闭并重开 SQLite，以及工具自报成功但数据库仍活动的情况。
+- `delivery_state` 统一表达受理、本地分发、完整响应、未送达和不确定。新增 `TestInputDeliveryState`、`TestInputDeliveryHTTPFailure`、`TestInputDeliveryLegacyProjection`，覆盖 SSE、快照、历史、回放和旧数据。
+- 默认工具集合为空，显式开发装配启用计算与算术终结工具。新增 `TestCalculatorDisabledByDefault` 和 `TestCalculatorEnabledInDevelopment`。
+- E7 `TestRuntimeE7CommitAcknowledgementLost` 在真实 SQLite COMMIT 成功后模拟驱动丢失确认。独立连接先看到结果持久化，再观察应用按原编号读回。原报告中的该项证据缺口现已有独立可复跑用例。
+
+本次 19 个原有顶层测试和 9 个新增顶层测试通过三轮竞态回归（84 次）。全量 Go、全量 race、vet、构建、gofmt、文档与差异检查均通过。逐文件清单、RED/GREEN、故障注入和完整检查结果见[整改证据包](MealMate-V2-Slice-1-Post-Review-Fix-Report.md)。运行时与前端展示语义见[技术设计](MealMate-V2-Technical-Design.md)。

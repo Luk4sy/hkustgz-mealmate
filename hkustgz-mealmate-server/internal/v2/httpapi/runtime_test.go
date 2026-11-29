@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,8 +24,9 @@ import (
 )
 
 type request struct {
-	messages []model.Message
-	reply    chan *model.Response
+	toolNames []string
+	messages  []model.Message
+	reply     chan *model.Response
 }
 type controlled struct {
 	requests  chan request
@@ -37,7 +40,7 @@ func newModel() *controlled {
 func (*controlled) Info() model.Info { return model.Info{Name: "controlled"} }
 func (m *controlled) GenerateContent(ctx context.Context, q *model.Request) (<-chan *model.Response, error) {
 	m.count.Add(1)
-	r := request{messages: append([]model.Message(nil), q.Messages...), reply: make(chan *model.Response, 1)}
+	r := request{toolNames: slices.Sorted(maps.Keys(q.Tools)), messages: append([]model.Message(nil), q.Messages...), reply: make(chan *model.Response, 1)}
 	out := make(chan *model.Response, 1)
 	m.requests <- r
 	go func() {
@@ -101,6 +104,10 @@ type fixture struct {
 }
 
 func setup(t *testing.T, m model.Model, c rt.Config) *fixture {
+	t.Helper()
+	return setupConfig(t, m, rt.WithDevelopmentCalculator(c))
+}
+func setupConfig(t *testing.T, m model.Model, c rt.Config) *fixture {
 	t.Helper()
 	db, err := runs.Open(filepath.Join(t.TempDir(), "slice1.db"))
 	if err != nil {
