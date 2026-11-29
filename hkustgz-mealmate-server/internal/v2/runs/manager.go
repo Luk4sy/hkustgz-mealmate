@@ -1,0 +1,272 @@
+package runs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"sync"
+	"time"
+
+	rt "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/runtime"
+	"trpc.group/trpc-go/trpc-agent-go/model"
+)
+
+// Manager owns a single development service and its workers. HTTP clients only subscribe.
+type Manager struct {
+	db       *sql.DB
+	ctx      context.Context
+	stop     context.CancelCauseFunc
+	model    model.Model
+	config   rt.Config
+	mu       sync.Mutex
+	activeMu sync.RWMutex
+	active   map[string]*live
+	wg       sync.WaitGroup
+}
+type live struct {
+	id      string
+	owner   string
+	m       *Manager
+	gate    sync.Mutex
+	session *rt.Session
+	ready   chan struct{}
+	cancel  context.CancelCauseFunc
+}
+
+func NewManager(parent context.Context, db *sql.DB, provider model.Model, c rt.Config) (*Manager, error) {
+	if provider == nil {
+		return nil, errors.New("development model required")
+	}
+	ctx, stop := context.WithCancelCause(parent)
+	m := &Manager{db: db, ctx: ctx, stop: stop, model: provider, config: c.Defaults(), active: make(map[string]*live)}
+	err := transaction(ctx, db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT id FROM v2_run WHERE status='running'")
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var i string
+			if err := rows.Scan(&i); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, i)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, i := range ids {
+			if err := terminal(ctx, tx, i, "failed", "server_interrupted"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		stop(err)
+		return nil, err
+	}
+	return m, nil
+}
+func (m *Manager) Close() {
+	m.stop(rt.Fault("service_stopped"))
+	m.mu.Lock()
+	m.mu.Unlock()
+	m.wg.Wait()
+}
+func (m *Manager) Start(ctx context.Context, owner, conv, client, text string) (Snapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		return Snapshot{}, rt.Fault("service_stopped")
+	}
+	rid := id()
+	input := rt.Input{Seq: 1, Ticket: id(), Text: text}
+	existing := false
+	err := transaction(ctx, m.db, func(tx *sql.Tx) error {
+		var owns int
+		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM v2_conversation WHERE id=? AND owner=?", conv, owner).Scan(&owns); err != nil {
+			return err
+		}
+		var prev, original string
+		err := tx.QueryRowContext(ctx, `SELECT r.id,i.text FROM v2_run r JOIN v2_input i ON i.run_id=r.id AND i.seq=1 WHERE r.conversation=? AND r.client_id=?`, conv, client).Scan(&prev, &original)
+		if err == nil {
+			if original != text {
+				return rt.Fault("id_conflict")
+			}
+			rid = prev
+			existing = true
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var active int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM v2_run WHERE conversation=? AND status='running'", conv).Scan(&active); err != nil {
+			return err
+		}
+		if active != 0 {
+			return rt.Fault("conversation_busy")
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO v2_run(id,conversation,client_id,status) VALUES(?,?,?,'running')", rid, conv, client); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO v2_input VALUES(?,1,?,?,?,'queued')", rid, client, input.Ticket, text); err != nil {
+			return err
+		}
+		return emit(ctx, tx, rid, "accepted", object{})
+	})
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if !existing {
+		timed, timeout := context.WithTimeout(m.ctx, m.config.Timeout)
+		worker, cancel := context.WithCancelCause(timed)
+		l := &live{id: rid, owner: owner, m: m, ready: make(chan struct{}), cancel: cancel}
+		session, err := rt.New(m.model, l, m.config)
+		if err != nil {
+			cancel(err)
+			timeout()
+			m.settle(rid, err)
+			return Snapshot{}, err
+		}
+		l.session = session
+		m.activeMu.Lock()
+		m.active[rid] = l
+		m.activeMu.Unlock()
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			defer timeout()
+			defer cancel(nil)
+			err := session.Run(worker, owner, rid, input, func() { close(l.ready) })
+			if worker.Err() != nil {
+				err = context.Cause(worker)
+			}
+			l.gate.Lock()
+			m.settle(rid, err)
+			l.gate.Unlock()
+			m.activeMu.Lock()
+			delete(m.active, rid)
+			m.activeMu.Unlock()
+		}()
+	}
+	return m.Snapshot(ctx, owner, rid)
+}
+
+// On uncertain COMMIT, read original run ID on an independent bounded context.
+// No second success write; conditional terminal cleanup cannot overwrite a winner.
+func (m *Manager) settle(id string, cause error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	status, code := "failed", "missing_finish"
+	if cause != nil {
+		code = rt.Code(cause)
+		if code == "user_cancelled" {
+			status = "cancelled"
+		}
+	}
+	for ctx.Err() == nil {
+		err := transaction(ctx, m.db, func(tx *sql.Tx) error {
+			var prior string
+			if err := tx.QueryRowContext(ctx, "SELECT status FROM v2_run WHERE id=?", id).Scan(&prior); err != nil {
+				return err
+			}
+			if prior != "running" {
+				return nil
+			}
+			return terminal(ctx, tx, id, status, code)
+		})
+		if err == nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+func (m *Manager) find(id string) *live {
+	m.activeMu.RLock()
+	defer m.activeMu.RUnlock()
+	return m.active[id]
+}
+
+type InputState struct {
+	Seq   int    `json:"seq"`
+	State string `json:"state"`
+}
+
+func (m *Manager) Append(ctx context.Context, owner, rid, client, text string) (InputState, error) {
+	snap, err := m.Snapshot(ctx, owner, rid)
+	if err != nil {
+		return InputState{}, err
+	}
+	l := m.find(rid)
+	if l != nil {
+		select {
+		case <-l.ready:
+		case <-ctx.Done():
+			return InputState{}, ctx.Err()
+		}
+		l.gate.Lock()
+		defer l.gate.Unlock()
+	}
+	var state InputState
+	var previous string
+	err = m.db.QueryRowContext(ctx, "SELECT seq,state,text FROM v2_input WHERE run_id=? AND client_id=? AND seq>1", rid, client).Scan(&state.Seq, &state.State, &previous)
+	if err == nil {
+		if previous != text {
+			return InputState{}, rt.Fault("id_conflict")
+		}
+		return state, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return InputState{}, err
+	}
+	if l == nil || snap.Status != "running" {
+		return InputState{}, rt.Fault("run_closed")
+	}
+	i := rt.Input{Ticket: id(), Text: text}
+	err = transaction(ctx, m.db, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, "UPDATE v2_run SET accepted_rev=accepted_rev+1 WHERE id=? AND status='running' RETURNING accepted_rev", rid).Scan(&i.Seq); errors.Is(err, sql.ErrNoRows) {
+			return rt.Fault("run_closed")
+		} else if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO v2_input VALUES(?,?,?,?,?,'queued')", rid, i.Seq, client, i.Ticket, text); err != nil {
+			return err
+		}
+		return emit(ctx, tx, rid, "input_state", object{"input_seq": i.Seq, "state": "queued"})
+	})
+	if err != nil {
+		return InputState{}, err
+	}
+	if err = l.session.Steer(rid, i); err != nil {
+		l.cancel(rt.Fault("undelivered"))
+		return InputState{}, rt.Fault("undelivered")
+	}
+	return InputState{Seq: i.Seq, State: "queued"}, nil
+}
+func (m *Manager) Cancel(ctx context.Context, owner, rid string) (Snapshot, error) {
+	// Signal the verified active owner before waiting on a SQLite writer.
+	l := m.find(rid)
+	if l == nil {
+		return m.Snapshot(ctx, owner, rid)
+	}
+	if l.owner != owner {
+		return Snapshot{}, sql.ErrNoRows
+	}
+	l.cancel(rt.Fault("user_cancelled"))
+	l.gate.Lock()
+	defer l.gate.Unlock()
+	err := transaction(ctx, m.db, func(tx *sql.Tx) error { return terminal(ctx, tx, rid, "cancelled", "user_cancelled") })
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return m.Snapshot(ctx, owner, rid)
+}
