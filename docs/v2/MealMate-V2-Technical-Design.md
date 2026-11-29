@@ -34,15 +34,19 @@ flowchart LR
 
 ## 2. 数据库初始化与复用
 
-**已核实。** 11 家餐厅、831 条菜、831 个规格，18 条 `review_hold`。价格属于 `food.variants_json[].variant_id`，全库 831 个规格都有记录价，35 组菜名重名。原始分类 104 种，菜品成分、制法、标签及别名在本批均为空。图片仅 69 条是非占位 HTTP(S) 地址形态，可用性未逐条联网核实。两家店明确标注校外。完整基线的 `ReadDetail` 可读停用菜，`ReadRestaurantMenu` 可包含待核对菜，旧搜索预设营业与推荐条件；目录和推荐需各自指定可见范围。[菜单结构](../../hkustgz-mealmate-server/migrations/001_menu.sql) · [详情](../../hkustgz-mealmate-server/internal/menu/detail.go) · [目录](../../hkustgz-mealmate-server/internal/menu/restaurants.go)
+**已核实。** V1 源快照有 11 家餐厅、831 条菜、831 个规格和 18 条 `review_hold`。V1 的 `food.variants_json` 保存原始规格及记录价，全库 831 个规格均有记录价。原始菜单有 35 组重名、104 种分类。菜品成分、制法、标签及别名在本批均为空。69 条商品图具有非占位 HTTP(S) 地址形态，可用性未逐条联网核实。两家店明确标注校外。V1 的 `ReadDetail` 可读停用菜，`ReadRestaurantMenu` 可包含待核对菜，旧搜索预设营业与推荐条件。V2 目录和推荐各自定义可见范围。[V1 菜单结构](../../hkustgz-mealmate-server/migrations/001_menu.sql) · [详情](../../hkustgz-mealmate-server/internal/menu/detail.go) · [目录](../../hkustgz-mealmate-server/internal/menu/restaurants.go)
 
 **设计。** Python 离线初始化新库，Go 启动仅检查 V2 版本与完整性。一个本地 SQLite 文件容纳业务和运行状态，便于最终核验与写消息共享事务。
 
-1. 取审计中的 `MealMate-V1-Integration-20261126.qHo74L/baseline.db` 作为首选菜单源。在稳定的只读事务内，经显式列清单复制 `restaurant`、`food` 全部业务与来源字段。待导出的活库应使用 SQLite 一致备份，不能孤立复制带活动 WAL 的主文件。
-2. 在新临时文件建立 V2 schema，保留菜单两表结构、`code`、实体 ID、`variants_json`、软停用、`review_hold`、原始数据与来源。建立空的 V2 用户与会话数据。写入 `seed_manifest` 的来源文件摘要、两表按 ID 排序的规范化摘要、schema/映射版本、计数。源与目标同路径或目标已存在即退出。
-3. 检查 `quick_check`、`foreign_key_check`、空/重复 ID、店→菜、菜→规格、价格精度；比对源/目标全字段摘要以及 11/831/831/18。确认无旧账号、会话、反馈，再原子发布新文件。重新初始化使用另一个目标。现存工作簿与库内记录的工作簿摘要不同，保留两份来源；首切片依据审计过的库，待维护者确认工作簿版本再导入更新。
-4. `catalog_map` 保存人工核实的小映射集，包含类型、原始键或实体 ID、语言、规范值、来源。店内分类按 `(restaurant_id, raw_category)` 映射，餐厅区域按 ID 映射，原名/中英文别名按实体映射。英文检索用经确认的别名，未收录时保留原名并返回实际匹配。Slice 2 RED 确定按 food_id 人工维护的 meal_role，分为正餐、主食、饮品、小吃、配菜、调料、非餐品和未知。仅人工确认的正餐可独立推荐，模型不能补填。原始分类与“其他/未分类”可直接浏览。无图片或加载失败用占位，无地址/价格/规格名等分别为空，不补造介绍或口味。
-5. 推荐要求店、菜、规格均 active 且归属一致，`review_hold`、非餐品与单点配菜/主食不充作一餐；菜名相同不合并。目录可展示可公开的原始收录信息及状态。营业条件按目标校园日期、时段和 `Asia/Shanghai` 的周安排，缺失为 unknown。金额由十进制元精确转换成整数分，零与缺失分别处理。偏好仅据已核实分类、标签或用户选择的实体匹配；无法证明的明确排除条件不报为已满足。数据库记录代表收录事实，未提供库存证据。
+1. 取审计中的 `MealMate-V1-Integration-20261126.qHo74L/baseline.db` 作为菜单来源。以显式列清单只读提取餐厅、商品与来源，再按冻结 Inventory 复核拆分、移出、名称、规格价格和审核状态。以冻结版本为底稿，最后应用独立 Approval Overlay。三条兰州双人套餐在底稿为 `pending`，覆盖后为 `confirmed`。若以后使用活库，先取得 SQLite 一致备份。[导入顺序与覆盖](MealMate-V2-Import-Mapping.md)
+2. V2 保留 `restaurant`、`food` 以及原 `code`、稳定 ID、停用标记和 `review_hold`。**`food_variants` 是 V2 运行时规格、价格与规格启用状态的唯一来源。** Catalog 和 Finalizer 从同一规格行读取。V1 `food.variants_json` 随源快照保留，仅作为离线导入与审计的来源凭据。面向接口的规格数组由规格行组装。`seed_manifest` 记录源、冻结底稿、覆盖摘要和三张目录表按主键排序的规范化摘要、版本及计数。目标使用新的临时文件。[V2 表结构](MealMate-V2-Database-Schema.md)
+3. 检查 `quick_check`、`foreign_key_check`、ID 唯一性、店→菜→规格归属、价格精度和来源定位。源层核对 11/831/831/18，目标层核对 11/857/857/18，依次为餐厅、商品、规格及 hold。现有 857 条保留原 CSV 行号及工作簿摘要。数据库中两个字段均可空，未来没有对应表格来源时使用可回查的 `sources_json` 证据。确认目标运行表为空，再原子发布新库。重新初始化使用另一个目标。[导入校验](MealMate-V2-Import-Mapping.md)
+4. Slice 2 Phase 2 目录使用原菜名、`food.category` 和已收录的 `food.aliases_json`。按 `food_id` 保存人工确认的八种 `meal_role`，并用 `item_type` 与 `serving_scope` 表达售卖形态及适用人数。分类浏览返回原始分类与“其他/未分类”，门店信息沿用已收录地址。缺失图片用占位，未知地址、价钱和规格名分别留空。
+5. 推荐要求店、菜、规格均启用且归属一致，商品通过 `review_hold` 检查，并属于人工确认的一人正餐。多人与附加项按结构化字段过滤。同名菜保持独立 ID。营业按目标日期和 `Asia/Shanghai` 时段核验，缺少记录时标为未知。规格价存整数分，零价与无价分别处理。偏好依据已核实分类、标签或用户选择的实体匹配，明确排除条件需要可核对的证据。实际库存须有独立证据。
+
+**Phase 3 固定目录（D1，P3.1A）。** 启动时从已打开的发布文件复制到进程私有的临时目录，复制与 SHA-256 使用同一字节流。摘要符合配置后，SQLite 以 `mode=ro&immutable=1` 打开该快照并验证 Schema。查询、最终核验、连接池重连均读取这一份快照。启动时仍拒绝源路径持续变化及日志侧文件。正常关服在查询与事务退出后关闭目录连接池并删除快照，启动失败也清理快照。Runtime 写入单独的数据库。[只读目录装配](../../hkustgz-mealmate-server/internal/v2/catalog/open.go) · [P3-AT01–02 读取与路径替换回归](../../hkustgz-mealmate-server/internal/v2/catalog/read_contract_test.go)
+
+**后续 Catalog 扩展（Slice 5）。** `catalog_map` 放到 Slice 5 的分类与中英检索扩展。这一阶段再将经人工核实的店内分类、餐厅区域和中英文别名按实体 ID 或原始键建映射，并记录语言、规范值和来源。Phase 2 的初始化、目录读取和最终核验均以已定义的目录表和 `seed_manifest` 为依赖。[实施计划](MealMate-V2-Implementation-Plan.md)
 
 | V2 应用数据（方案，未建表） | 最小关联与约束 |
 | --- | --- |

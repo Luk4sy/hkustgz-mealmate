@@ -18,6 +18,13 @@ type RestaurantHours struct {
 	Sources            []json.RawMessage
 }
 
+// ScheduledOpening evaluates the stored weekly schedule at campus local time.
+// An open schedule describes recorded hours, not actual service or stock.
+func ScheduledOpening(local time.Time, hoursJSON, closedWeekdaysJSON string) (open, known bool, err error) {
+	state, err := openingAt(local, hoursJSON, closedWeekdaysJSON)
+	return state == openNow, state != hoursUnknown, err
+}
+
 // HoursForDate reads a restaurant independently of its food listings. An ID
 // comes from a persisted card. Otherwise resolve the literal name, exact first.
 func HoursForDate(ctx context.Context, db menuReader, id, name string, local time.Time) ([]RestaurantHours, error) {

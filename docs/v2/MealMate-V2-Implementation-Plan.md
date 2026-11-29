@@ -64,6 +64,8 @@
 
 拟建 `pipeline/init_v2.py`、`pipeline/test_init_v2.py`、`internal/v2/catalog/{query,seed_test}.go`、`tools/catalog.go`、`finalize/{verify,commit,commit_test}.go`、`httpapi/recommend_test.go`。首批注册四个目录工具与 `finish`，Explorer Handler 直接调同一 Catalog。
 
+Phase 2 的目录数据范围是 `restaurant`、`food`、`food_variants` 和 `seed_manifest`。使用原始分类与已收录别名。规范分类、餐厅区域与中英别名的 `catalog_map` 属于 Slice 5 的目录扩展。[Phase 2 Schema](MealMate-V2-Database-Schema.md)
+
 - [ ] **RED**　先确定按 food_id 人工维护的八类 meal_role 映射及夹具，再写 `TestCatalogSeedIdentity`、`TestDishAndRestaurantFirst`、`TestVerifyAndPublish`。正式 HTTP 测例抓捕模型所见候选、最终数据库和 SSE；并发更新用隔离 fixture 控制在查后、核验前。推荐一侧 15.00、15.01、未知价分开，检查同名错店和已停用原规格。
 - [ ] **GREEN**　对独立文件执行显式菜单导入，产出计数/摘要。目录与最终核验共用 `QueryContext`/`QueryRowContext` 读取接口。`Finalizer.Finish(ctx,runID,inputRev,proposal)` 在事务内构建最终结果，按实际可用数返回 3–5 或更少；记录本次展示顺序。客观筛选先于模型排序。`F_BF_060:base`「火山岩石板米饭」可以浏览，不能独立充作正餐；`F_BF_001` 真实零价且 `review_hold`，不能充作免费正餐。
 - [ ] **验收**　执行 `python3 -m unittest discover -s pipeline -p 'test_*py'`（仓库根），`go test -race -count=1 ./internal/v2/...`（Go 模块）。证据包含 11/831/831/18、旧用户表零导入、全体价变化/部分有效、证据不足和真实空集、标明未匹配条件的替代、同一 Run 重选、DELETE journal/WAL、COMMIT 不确定且读回、SSE/历史/同编号定位一致。多规格和空价用合成数据验证，单独标明。
@@ -89,7 +91,7 @@
 拟建 `internal/v2/preferences`、`tools/knowledge.go`、`httpapi/preferences.go`、`web-v2/src/pages/Profile.tsx` 偏好管理、`evaluation/v2/` 固定场景及评分程序。
 
 - [ ] **RED**　长期偏好逐条同意、拒绝本会话有效、跨账号不能确认、可修改和删除；通用知识联网开关、外部服务不可用、外部菜谱不可支撑具体餐厅事实。比较覆盖多家餐厅及多道菜，验证比较内容与个性化建议。
-- [ ] **GREEN**　接已授权偏好、固定通用食物知识搜索供应商、来源及知识/业务隔离。补齐中英别名、完整分页、Profile 与辅助体验。供应商或数据未就绪时保留明确的能力限制。
+- [ ] **GREEN**　接已授权偏好、固定通用食物知识搜索供应商、来源及知识/业务隔离。目录扩展用 `catalog_map` 管理经人工核实的分类、餐厅区域和中英别名映射。补齐完整分页、Profile 与辅助体验。供应商或数据未就绪时保留明确的能力限制。
 - [ ] **验收**　运行 Go/Web 全套、独立 HTTP 和浏览器场景、课程配对实验。附未完成项、真实模型和测试夹具的独立结果。完整 MVP 以 PRD §14 逐项签收。
 
 ## 3. 课程评测与 12 月 7 日展示
