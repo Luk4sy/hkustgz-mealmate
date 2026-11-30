@@ -1,0 +1,289 @@
+package runs
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/catalog"
+	final "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/finalize"
+	rt "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/runtime"
+)
+
+type catalogSelection struct {
+	Ref         catalog.Reference
+	Observation *catalogObservation
+}
+
+func (l *live) executeCatalogFinish(ctx context.Context, db *sql.DB, digest string, call catalogToolCall) (json.RawMessage, error) {
+	proposal, err := parseCatalogFinish(call.Args)
+	if err != nil {
+		return nil, err
+	}
+	run, err := l.catalogRun(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.checkCatalogCall(ctx, call); err != nil {
+		return nil, err
+	}
+	proposalSHA, err := catalogJSONDigest(proposal)
+	if err != nil {
+		return nil, err
+	}
+	if run.Status == "completed" {
+		done, err := l.readCatalogCommit(ctx, digest, proposalSHA, call.Step.Rev)
+		if err != nil {
+			return nil, err
+		}
+		if done {
+			return catalogFinishReceipt(l.id, call.Step.Rev)
+		}
+		return nil, rejectCatalog("run_closed")
+	}
+	if run.Status != "running" {
+		return nil, rejectCatalog("run_closed")
+	}
+	if run.Accepted != call.Step.Rev || run.Applied != call.Step.Rev {
+		return nil, rejectCatalog("input_changed")
+	}
+	state, err := l.catalogConstraints(ctx, digest)
+	if err != nil {
+		return nil, err
+	}
+	result, err := l.verifyCatalogProposal(ctx, db, digest, state, call.Step.Rev, proposal)
+	if err != nil {
+		return nil, err
+	}
+	return l.commitCatalogResult(ctx, call.Step, digest, state.Version, proposalSHA, result)
+}
+
+func (l *live) finalCatalogObservation(ctx context.Context, id, digest string, version, rev int) (*catalogObservation, error) {
+	o, err := l.catalogObservationForRef(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if o == nil {
+		return nil, rejectCatalog("invalid_observation")
+	}
+	if o.Receipt.InputRev != rev {
+		return nil, rejectCatalog("input_changed")
+	}
+	if o.Digest != digest || o.Scope.Version != version {
+		return nil, rejectCatalog("observation_stale")
+	}
+	return o, nil
+}
+
+func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest string, state catalogConstraintState, rev int,
+	proposal catalogFinishArgs) (recommendationPayload, error) {
+	result := recommendationPayload{Kind: proposal.Kind, Items: []recommendationItem{}, Alternatives: []recommendationItem{}}
+	var issueCode string
+	if proposal.Issue != nil {
+		issue := proposal.Issue
+		o, err := l.finalCatalogObservation(ctx, issue.Observation, digest, state.Version, rev)
+		if err != nil {
+			return result, err
+		}
+		if o.Receipt.Status != "insufficient_evidence" || !slices.Contains(o.Receipt.Warnings, issue.Code) {
+			return result, rejectCatalog("invalid_observation")
+		}
+		issueCode = issue.Code
+	}
+	var selected []catalogSelection
+	for _, ref := range proposal.Refs {
+		o, err := l.finalCatalogObservation(ctx, ref.Observation, digest, state.Version, rev)
+		if err != nil {
+			return result, err
+		}
+		search := o.Tool == "search_dishes" || o.Tool == "search_restaurants"
+		if proposal.Kind == "no_results" {
+			if !search || o.Receipt.Status != "empty" || ref.Entity != nil || o.Scope.Purpose == "alternatives" {
+				return result, rejectCatalog("invalid_observation")
+			}
+			continue
+		}
+		emptyMenuDetail := proposal.Kind == "detail" && o.Tool == "get_restaurant_menu" && o.Receipt.Status == "empty"
+		if (o.Receipt.Status != "ok" && !emptyMenuDetail) || o.Scope.Purpose == "alternatives" {
+			return result, rejectCatalog("invalid_observation")
+		}
+		if proposal.Kind == "detail" && o.Tool != "get_dish_details" && o.Tool != "get_restaurant_menu" {
+			return result, rejectCatalog("invalid_observation")
+		}
+		if proposal.Kind == "search" && !search {
+			return result, rejectCatalog("invalid_observation")
+		}
+		selection, err := resolveCatalogSelection(ref, o)
+		if err != nil {
+			return result, err
+		}
+		selected = append(selected, selection)
+	}
+	var alternatives []catalogSelection
+	for _, ref := range proposal.Alternatives {
+		o, err := l.finalCatalogObservation(ctx, ref.Observation, digest, state.Version, rev)
+		if err != nil {
+			return result, err
+		}
+		if o.Receipt.Status != "ok" || o.Scope.Purpose != "alternatives" {
+			return result, rejectCatalog("invalid_observation")
+		}
+		selection, err := resolveCatalogSelection(ref, o)
+		if err != nil {
+			return result, err
+		}
+		alternatives = append(alternatives, selection)
+	}
+	rejected := 0
+	if len(selected)+len(alternatives) > 0 {
+		if db == nil {
+			return result, rt.Fault("catalog_unavailable")
+		}
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			if ctx.Err() != nil {
+				return result, ctx.Err()
+			}
+			return result, rt.Fault("catalog_unavailable")
+		}
+		defer tx.Rollback()
+		result.Items, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, selected, false)
+		if err == nil {
+			result.Alternatives, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, alternatives, true)
+		}
+		if err != nil {
+			return result, err
+		}
+		if err := tx.Rollback(); err != nil && ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		if len(selected) > 0 && len(result.Items) == 0 || proposal.Kind == "compare" && len(result.Items) < 2 {
+			return result, rejectCatalog("invalid_observation")
+		}
+		if proposal.Compare != nil && proposal.Compare.Preferred != nil &&
+			!slices.ContainsFunc(result.Items, func(item recommendationItem) bool { return item.Reference == *proposal.Compare.Preferred }) {
+			return result, rejectCatalog("invalid_observation")
+		}
+		rejected = len(selected) - len(result.Items)
+	}
+	result.Text = catalogOutcomeText(proposal, result, state.Conditions.MaxPrice, issueCode, rejected)
+	return result, nil
+}
+
+func resolveCatalogSelection(ref catalogFinishRef, observation *catalogObservation) (catalogSelection, error) {
+	var selection catalogSelection
+	refs, err := observation.references()
+	if err != nil {
+		return selection, err
+	}
+	if ref.Entity == nil && len(refs) == 1 {
+		return catalogSelection{Ref: refs[0], Observation: observation}, nil
+	}
+	if ref.Entity != nil && slices.Contains(refs, *ref.Entity) {
+		return catalogSelection{Ref: *ref.Entity, Observation: observation}, nil
+	}
+	return selection, rejectCatalog("invalid_observation")
+}
+
+func verifyCatalogSelections(ctx context.Context, db catalog.Reader, kind string, hard catalogConditions, selections []catalogSelection,
+	alternatives bool) ([]recommendationItem, error) {
+	items := []recommendationItem{}
+	seen := make(map[catalog.Reference]bool, len(selections))
+	for _, selected := range selections {
+		ref := selected.Ref
+		if seen[ref] {
+			return nil, rejectCatalog("invalid_observation")
+		}
+		seen[ref] = true
+		effective := selected.Observation.Scope.Filter
+		if kind == "recommend" || kind == "compare" {
+			current, err := narrowCatalogFilter(hard, effective.catalogFilterInput)
+			if err != nil || (current.FoodID != "" && effective.FoodID != "" && current.FoodID != effective.FoodID) {
+				continue
+			}
+			if current.FoodID == "" {
+				current.FoodID = effective.FoodID
+			}
+			effective = current
+		}
+		if slices.Contains(effective.ExcludedFoodIDs, ref.FoodID) {
+			continue
+		}
+		item, valid, err := verifyCatalogSelection(ctx, db, kind, selected, effective, alternatives)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, rt.Fault("catalog_unavailable")
+		}
+		if valid {
+			items = append(items, item)
+		}
+	}
+	return items, nil
+}
+
+func verifyCatalogSelection(ctx context.Context, db catalog.Reader, kind string, selected catalogSelection, effective catalogConditions,
+	alternative bool) (recommendationItem, bool, error) {
+	ref, o := selected.Ref, selected.Observation
+	filter := effective.filter(kind == "recommend" || o.Scope.Purpose == "recommend" || alternative)
+	if ref.Complete() {
+		dish, unmet, valid, err := verifyCatalogDish(ctx, db, ref, filter, alternative)
+		return dishRecommendationItem(dish, unmet), valid, err
+	}
+	if ref.FoodID != "" || alternative || filter.RestaurantID != "" && filter.RestaurantID != ref.RestaurantID {
+		return recommendationItem{}, false, nil
+	}
+	restaurant, err := catalog.ReadRestaurant(ctx, db, ref.RestaurantID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !restaurant.Active {
+		return recommendationItem{}, false, nil
+	}
+	if err != nil {
+		return recommendationItem{}, false, err
+	}
+	hours, err := restaurant.ScheduledState(filter.At)
+	if err != nil {
+		return recommendationItem{}, false, err
+	}
+	if kind == "recommend" && hours != nil && *hours != "open" {
+		return recommendationItem{}, false, nil
+	}
+	item := recommendationItem{Type: "restaurant", Reference: ref, Name: restaurant.Name, Address: nullCatalogString(restaurant.Address),
+		HoursState: hours, MenuCount: &restaurant.VisibleFoods}
+	refs, err := o.references()
+	if err != nil {
+		return recommendationItem{}, false, err
+	}
+	for _, rep := range refs {
+		if !rep.Complete() || rep.RestaurantID != ref.RestaurantID || slices.Contains(effective.ExcludedFoodIDs, rep.FoodID) {
+			continue
+		}
+		dish, _, valid, err := verifyCatalogDish(ctx, db, rep, filter, false)
+		if err != nil {
+			return recommendationItem{}, false, err
+		}
+		if valid {
+			item.Representatives = append(item.Representatives, dishRecommendationItem(dish, nil))
+		}
+	}
+	needsDish := kind == "recommend" || filter.MaxPriceFen != nil || filter.FoodID != "" || filter.Keyword != "" || filter.Category != ""
+	return item, !needsDish || len(item.Representatives) > 0, nil
+}
+
+func verifyCatalogDish(ctx context.Context, db catalog.Reader, ref catalog.Reference, filter catalog.Filter, alternative bool) (catalog.Variant, []string, bool, error) {
+	if !alternative {
+		dish, reason, err := final.VerifyVariant(ctx, db, filter, ref)
+		return dish, nil, reason == "" && err == nil, err
+	}
+	dish, err := catalog.ReadVariant(ctx, db, ref)
+	if errors.Is(err, sql.ErrNoRows) {
+		return dish, nil, false, nil
+	}
+	if err != nil {
+		return dish, nil, false, err
+	}
+	match, relevant, err := assessCatalogDish(dish, filter)
+	return dish, match.Unmet, relevant && len(match.Unmet) > 0 && len(match.Warnings) == 0, err
+}

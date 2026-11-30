@@ -1,0 +1,277 @@
+package runs
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/catalog"
+)
+
+type catalogFilterInput struct {
+	Q            string `json:"q,omitempty"`
+	RestaurantID string `json:"restaurant_id,omitempty"`
+	Category     string `json:"category,omitempty"`
+	MaxPrice     *int64 `json:"max_price_fen"`
+	At           string `json:"at,omitempty"`
+}
+
+type catalogConditions struct {
+	catalogFilterInput
+	FoodID          string   `json:"food_id,omitempty"`
+	ExcludedFoodIDs []string `json:"excluded_food_ids,omitempty"`
+}
+
+type catalogChange struct {
+	Field string          `json:"field"`
+	Op    string          `json:"op"`
+	Value json.RawMessage `json:"value,omitempty"`
+	Seq   int             `json:"source_input_seq"`
+}
+
+type catalogConstraintState struct {
+	Conditions catalogConditions
+	Version    int
+}
+
+type catalogSearchArgs struct {
+	Purpose string             `json:"purpose"`
+	Filter  catalogFilterInput `json:"filter"`
+	Changes []catalogChange    `json:"changes"`
+	Cursor  *string            `json:"cursor"`
+	Limit   *int               `json:"limit"`
+}
+
+type catalogRestaurantSearchArgs struct {
+	catalogSearchArgs
+	RestaurantIDs []string `json:"restaurant_ids"`
+}
+
+func parseScheduleTime(input string) (time.Time, error) {
+	if input == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339, input)
+}
+
+func (f catalogConditions) filter(recommend bool) catalog.Filter {
+	at, _ := parseScheduleTime(f.At)
+	return catalog.Filter{
+		RestaurantID: f.RestaurantID, FoodID: f.FoodID, Category: f.Category, Keyword: f.Q,
+		MaxPriceFen: f.MaxPrice, At: at, RecommendationsOnly: recommend,
+	}
+}
+
+func (l *live) catalogConstraints(ctx context.Context, digest string) (catalogConstraintState, error) {
+	var state catalogConstraintState
+	var data string
+	err := l.m.db.QueryRowContext(ctx, "SELECT version,state_json FROM v2_constraint_state WHERE run_id=?", l.id).
+		Scan(&state.Version, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = l.m.db.QueryRowContext(ctx, `
+SELECT s.state_json
+FROM v2_run current JOIN v2_conversation c ON c.id=current.conversation
+JOIN v2_run prior ON prior.conversation=c.id AND prior.rowid<current.rowid AND prior.status='completed'
+JOIN v2_recommendation_result p ON p.run_id=prior.id AND p.catalog_sha256=?
+JOIN v2_constraint_state s ON s.run_id=prior.id
+WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, digest, l.id, l.owner).Scan(&data)
+		if errors.Is(err, sql.ErrNoRows) {
+			return state, nil
+		}
+	}
+	if err != nil {
+		return state, err
+	}
+	return state, json.Unmarshal([]byte(data), &state.Conditions)
+}
+
+func (l *live) stageCatalogChanges(ctx context.Context, state catalogConstraintState, rev int, digest string, changes []catalogChange) (catalogConstraintState, int, error) {
+	var latestSource int
+	fields := make(map[string]bool, len(changes))
+	for _, change := range changes {
+		if change.Seq < 1 || change.Seq > rev || fields[change.Field] {
+			return state, 0, rejectCatalog("invalid_arguments")
+		}
+		fields[change.Field] = true
+		var stateCode string
+		err := l.m.db.QueryRowContext(ctx, "SELECT state FROM v2_input WHERE run_id=? AND seq=?", l.id, change.Seq).Scan(&stateCode)
+		if errors.Is(err, sql.ErrNoRows) {
+			return state, 0, rejectCatalog("invalid_arguments")
+		}
+		if err != nil {
+			return state, 0, err
+		}
+		if stateCode != "response_received" {
+			return state, 0, rejectCatalog("invalid_arguments")
+		}
+		if change.Field == "excluded_food_ids" {
+			if change.Op != "set" || string(change.Value) != `"previous_recommendations"` {
+				return state, 0, rejectCatalog("invalid_arguments")
+			}
+			excluded, err := l.previousCatalogFoods(ctx, digest)
+			if err != nil {
+				return state, 0, err
+			}
+			state.Conditions.ExcludedFoodIDs = excluded
+		} else if err := applyCatalogChange(&state.Conditions, change); err != nil {
+			return state, 0, err
+		}
+		latestSource = max(latestSource, change.Seq)
+	}
+	if latestSource != 0 {
+		state.Version++
+	}
+	return state, latestSource, nil
+}
+
+func applyCatalogChange(state *catalogConditions, change catalogChange) error {
+	switch change.Op {
+	case "clear":
+		if len(change.Value) != 0 {
+			return rejectCatalog("invalid_arguments")
+		}
+	case "set":
+		if len(change.Value) == 0 || string(change.Value) == "null" {
+			return rejectCatalog("invalid_arguments")
+		}
+	default:
+		return rejectCatalog("invalid_arguments")
+	}
+
+	if change.Field == "max_price_fen" {
+		state.MaxPrice = nil
+		if change.Op == "set" {
+			var value int64
+			if json.Unmarshal(change.Value, &value) != nil || value < 0 {
+				return rejectCatalog("invalid_arguments")
+			}
+			state.MaxPrice = &value
+		}
+		return nil
+	}
+	var target *string
+	switch change.Field {
+	case "restaurant_id":
+		target = &state.RestaurantID
+	case "food_id":
+		target = &state.FoodID
+	case "category":
+		target = &state.Category
+	case "q":
+		target = &state.Q
+	case "at":
+		target = &state.At
+	default:
+		return rejectCatalog("invalid_arguments")
+	}
+	*target = ""
+	if change.Op == "clear" {
+		return nil
+	}
+	if json.Unmarshal(change.Value, target) != nil || strings.TrimSpace(*target) == "" {
+		return rejectCatalog("invalid_arguments")
+	}
+	*target = strings.TrimSpace(*target)
+	if change.Field == "at" {
+		at, err := parseScheduleTime(*target)
+		if err != nil {
+			return rejectCatalog("invalid_arguments")
+		}
+		*target = at.UTC().Format(time.RFC3339Nano)
+	}
+	return nil
+}
+
+func (l *live) saveCatalogChanges(ctx context.Context, tx *sql.Tx, state catalogConstraintState, rev, source int, changes []catalogChange) error {
+	values, err := json.Marshal(state.Conditions)
+	if err != nil {
+		return err
+	}
+	audit, err := json.Marshal(changes)
+	if err != nil {
+		return err
+	}
+	var matches bool
+	if err := tx.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM v2_run r WHERE r.id=? AND r.status='running'
+ AND r.accepted_rev=? AND r.applied_rev=?
+ AND COALESCE((SELECT version FROM v2_constraint_state WHERE run_id=r.id),0)=?)`,
+		l.id, rev, rev, state.Version-1).Scan(&matches); err != nil {
+		return err
+	}
+	if !matches {
+		return rejectCatalog("input_changed")
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO v2_constraint_state(run_id,version,updated_input_seq,state_json) VALUES(?,?,?,?)
+ON CONFLICT(run_id) DO UPDATE SET version=excluded.version,updated_input_seq=excluded.updated_input_seq,state_json=excluded.state_json`,
+		l.id, state.Version, source, string(values)); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO v2_constraint_change_audit(run_id,version,input_rev,changes_json) VALUES(?,?,?,?)",
+		l.id, state.Version, rev, string(audit))
+	return err
+}
+
+func narrowCatalogFilter(state catalogConditions, filter catalogFilterInput) (catalogConditions, error) {
+	if filter.MaxPrice != nil {
+		if *filter.MaxPrice < 0 {
+			return state, rejectCatalog("invalid_arguments")
+		}
+		if state.MaxPrice == nil || *filter.MaxPrice < *state.MaxPrice {
+			state.MaxPrice = filter.MaxPrice
+		}
+	}
+	if filter.At != "" {
+		at, err := parseScheduleTime(filter.At)
+		if err != nil {
+			return state, rejectCatalog("invalid_arguments")
+		}
+		filter.At = at.UTC().Format(time.RFC3339Nano)
+	}
+	for _, field := range []struct {
+		confirmed *string
+		requested string
+	}{
+		{&state.RestaurantID, filter.RestaurantID},
+		{&state.Category, filter.Category},
+		{&state.At, filter.At},
+	} {
+		value := strings.TrimSpace(field.requested)
+		if value == "" {
+			continue
+		}
+		if *field.confirmed != "" && *field.confirmed != value {
+			return state, rejectCatalog("invalid_arguments")
+		}
+		*field.confirmed = value
+	}
+	q := strings.ToLower(strings.TrimSpace(filter.Q))
+	prior := strings.ToLower(state.Q)
+	switch {
+	case q == "":
+		state.Q = prior
+	case strings.Contains(q, prior):
+		state.Q = q
+	case strings.Contains(prior, q):
+		state.Q = prior
+	default:
+		return state, rejectCatalog("invalid_arguments")
+	}
+	return state, nil
+}
+
+func normalizeRestaurantIDs(ids []string) ([]string, error) {
+	normalized := slices.Clone(ids)
+	for _, id := range normalized {
+		if id == "" || strings.TrimSpace(id) != id {
+			return nil, rejectCatalog("invalid_arguments")
+		}
+	}
+	slices.Sort(normalized)
+	return slices.Compact(normalized), nil
+}

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -64,12 +63,7 @@ func Open(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if fresh {
-		err = transaction(context.Background(), db, func(tx *sql.Tx) error {
-			_, err := tx.Exec(schema + fmt.Sprintf("PRAGMA application_id=%d;", applicationID))
-			return err
-		})
-	}
+	err = migrateRuntime(context.Background(), db, fresh)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -109,18 +103,19 @@ func emit(ctx context.Context, tx *sql.Tx, id, kind string, payload object) erro
 func id() string { return rand.Text() }
 
 type Snapshot struct {
-	SettlementPhase string       `json:"settlement_phase,omitempty"`
-	Inputs          []InputState `json:"inputs"`
-	MessageID       string       `json:"message_id,omitempty"`
-	Text            string       `json:"text,omitempty"`
-	HTTPAttempts    int          `json:"http_attempts"`
-	ID              string       `json:"run_id"`
-	Conversation    string       `json:"conversation_id"`
-	Status          string       `json:"status"`
-	Value           *float64     `json:"value,omitempty"`
-	Error           string       `json:"error_code,omitempty"`
-	Models          int          `json:"model_calls"`
-	Proposals       int          `json:"tool_proposals"`
+	Recommendation  *RecommendationResult `json:"recommendation_result,omitempty"`
+	SettlementPhase string                `json:"settlement_phase,omitempty"`
+	Inputs          []InputState          `json:"inputs"`
+	MessageID       string                `json:"message_id,omitempty"`
+	Text            string                `json:"text,omitempty"`
+	HTTPAttempts    int                   `json:"http_attempts"`
+	ID              string                `json:"run_id"`
+	Conversation    string                `json:"conversation_id"`
+	Status          string                `json:"status"`
+	Value           *float64              `json:"value,omitempty"`
+	Error           string                `json:"error_code,omitempty"`
+	Models          int                   `json:"model_calls"`
+	Proposals       int                   `json:"tool_proposals"`
 }
 
 func (m *Manager) Snapshot(ctx context.Context, owner, id string) (Snapshot, error) {
@@ -144,6 +139,15 @@ func (m *Manager) Snapshot(ctx context.Context, owner, id string) (Snapshot, err
 	if s.Status == "running" {
 		s.SettlementPhase = m.settlementPhase(owner, id)
 	}
+	if s.Status == "completed" && s.Value == nil {
+		s.Recommendation, err = m.readRecommendationResult(ctx, id)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		if s.Recommendation.Text != s.Text {
+			return Snapshot{}, rt.Fault("result_integrity")
+		}
+	}
 	return s, nil
 }
 func (m *Manager) Locate(ctx context.Context, owner, conv, client string) (Snapshot, error) {
@@ -164,27 +168,55 @@ func (m *Manager) History(ctx context.Context, owner, conv string) ([]object, er
 	if err := m.db.QueryRowContext(ctx, "SELECT 1 FROM v2_conversation WHERE id=? AND owner=?", conv, owner).Scan(&ok); err != nil {
 		return nil, err
 	}
-	rows, err := m.db.QueryContext(ctx, `SELECT id,seq,role,text,message_id,state FROM (SELECT r.rowid AS turn_no,r.id,i.seq,'user' AS role,i.text,r.id||'-'||i.seq AS message_id,i.state FROM v2_run r JOIN v2_input i ON i.run_id=r.id WHERE conversation=? UNION ALL
- SELECT rowid,id,accepted_rev+1,'assistant',text,message_id,'' FROM v2_run WHERE conversation=? AND status='completed') ORDER BY turn_no,seq`, conv, conv)
+	rows, err := m.db.QueryContext(ctx, `
+SELECT h.id,h.seq,h.role,h.text,h.message_id,h.state,h.value
+FROM (
+ SELECT r.rowid AS turn_no,r.id,i.seq,'user' AS role,i.text,r.id||'-'||i.seq AS message_id,i.state,NULL AS value
+ FROM v2_run r JOIN v2_input i ON i.run_id=r.id WHERE conversation=?
+ UNION ALL
+ SELECT rowid,id,accepted_rev+1,'assistant',text,message_id,'',value
+ FROM v2_run WHERE conversation=? AND status='completed'
+) h
+ORDER BY h.turn_no,h.seq`, conv, conv)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []object{}
+	var dining []int
 	for rows.Next() {
 		var id, role, text, messageID, state string
 		var seq int
-		if err := rows.Scan(&id, &seq, &role, &text, &messageID, &state); err != nil {
+		var value sql.NullFloat64
+		if err := rows.Scan(&id, &seq, &role, &text, &messageID, &state, &value); err != nil {
 			return nil, err
 		}
 		message := object{"run_id": id, "role": role, "text": text, "id": messageID}
 		if role == "user" {
 			message["input_seq"] = seq
 			message["delivery_state"] = inputState(seq, state).Delivery
+		} else if !value.Valid {
+			dining = append(dining, len(out))
 		}
 		out = append(out, message)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for _, i := range dining {
+		result, err := m.readRecommendationResult(ctx, out[i]["run_id"].(string))
+		if err != nil {
+			return nil, err
+		}
+		if result.Text != out[i]["text"] {
+			return nil, rt.Fault("result_integrity")
+		}
+		out[i]["recommendation_result"] = result
+	}
+	return out, nil
 }
 
 type Event struct {
@@ -194,7 +226,8 @@ type Event struct {
 }
 
 func (m *Manager) Events(ctx context.Context, owner, id string, after int) ([]Event, error) {
-	if _, err := m.Snapshot(ctx, owner, id); err != nil {
+	snapshot, err := m.Snapshot(ctx, owner, id)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := m.db.QueryContext(ctx, "SELECT seq,kind,data FROM v2_event WHERE run_id=? AND seq>? ORDER BY seq", id, after)
@@ -213,7 +246,18 @@ func (m *Manager) Events(ctx context.Context, owner, id string, after int) ([]Ev
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if err := m.projectCatalogResultEvent(ctx, &out[i], id, snapshot.Recommendation); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 func terminal(ctx context.Context, tx *sql.Tx, id, status, code string) error {
 	r, err := tx.ExecContext(ctx, "UPDATE v2_run SET status=?,error_code=? WHERE id=? AND status='running'", status, code, id)

@@ -35,6 +35,23 @@ func ReadFacts(ctx context.Context, tx *sql.Tx, ref catalog.Reference) (catalog.
 	return catalog.ReadVariant(ctx, tx, ref)
 }
 
+// VerifyVariant applies the shared eligibility check to an exact reference
+// in the caller's read snapshot.
+func VerifyVariant(ctx context.Context, db catalog.Reader, filter catalog.Filter, ref catalog.Reference) (catalog.Variant, catalog.Exclusion, error) {
+	current, err := catalog.ReadVariant(ctx, db, ref)
+	if errors.Is(err, sql.ErrNoRows) {
+		return catalog.Variant{}, catalog.EntityMissing, nil
+	}
+	if err != nil {
+		return catalog.Variant{}, "", fmt.Errorf("reread menu specification: %w", err)
+	}
+	reason, err := filter.Check(current)
+	if err != nil {
+		return catalog.Variant{}, "", fmt.Errorf("check current menu specification: %w", err)
+	}
+	return current, reason, nil
+}
+
 // Finish receives the server-held observation and conditions, plus the IDs
 // chosen from that observation. Use a pool from catalog.Open to reserve the
 // writer before reading. persist writes the result and related state to tx.
@@ -102,17 +119,9 @@ func bindSelections(observed []catalog.Variant, selections []catalog.Reference) 
 func verify(ctx context.Context, tx *sql.Tx, filter catalog.Filter, observed []catalog.Variant) (Result, error) {
 	var result Result
 	for _, old := range observed {
-		current, err := ReadFacts(ctx, tx, old.Reference)
-		if errors.Is(err, sql.ErrNoRows) {
-			result.Rejected = append(result.Rejected, Rejection{old.Reference, catalog.EntityMissing})
-			continue
-		}
+		current, reason, err := VerifyVariant(ctx, tx, filter, old.Reference)
 		if err != nil {
-			return Result{}, fmt.Errorf("reread menu specification: %w", err)
-		}
-		reason, err := filter.Check(current)
-		if err != nil {
-			return Result{}, fmt.Errorf("check current menu specification: %w", err)
+			return Result{}, err
 		}
 		if reason == "" && (current.PriceFen != old.PriceFen || current.PriceBasis != old.PriceBasis) {
 			reason = catalog.PriceChanged

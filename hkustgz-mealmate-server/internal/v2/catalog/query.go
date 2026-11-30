@@ -19,9 +19,9 @@ type Reader interface {
 }
 
 type Reference struct {
-	RestaurantID string
-	FoodID       string
-	VariantID    string
+	RestaurantID string `json:"restaurant_id"`
+	FoodID       string `json:"food_id,omitempty"`
+	VariantID    string `json:"variant_id,omitempty"`
 }
 
 func (ref Reference) Complete() bool {
@@ -180,19 +180,39 @@ func Search(ctx context.Context, db Reader, filter Filter) ([]Variant, error) {
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
+	rows, err := VisibleVariants(ctx, db, filter.RestaurantID, filter.FoodID, filter.MaxPriceFen)
+	if err != nil {
+		return nil, err
+	}
+	found := make([]Variant, 0, len(rows))
+	for _, row := range rows {
+		reason, err := filter.Check(row)
+		if err != nil {
+			return nil, err
+		}
+		if reason == "" {
+			found = append(found, row)
+		}
+	}
+	return found, nil
+}
+
+// VisibleVariants supplies all visible specifications for evidence-aware
+// queries. A caller evaluating missing prices must leave listedMax unset.
+func VisibleVariants(ctx context.Context, db Reader, restaurantID, foodID string, listedMax *int64) ([]Variant, error) {
 	query := variantFacts + "WHERE r.active = 1 AND f.active = 1 AND v.active = 1 AND f.review_hold = 0"
 	var args []any
-	if filter.RestaurantID != "" {
+	if restaurantID != "" {
 		query += " AND r.id = ?"
-		args = append(args, filter.RestaurantID)
+		args = append(args, restaurantID)
 	}
-	if filter.FoodID != "" {
+	if foodID != "" {
 		query += " AND f.id = ?"
-		args = append(args, filter.FoodID)
+		args = append(args, foodID)
 	}
-	if filter.MaxPriceFen != nil {
+	if listedMax != nil {
 		query += " AND v.price_basis = 'listed' AND v.price_fen IS NOT NULL AND v.price_fen <= ?"
-		args = append(args, *filter.MaxPriceFen)
+		args = append(args, *listedMax)
 	}
 	rows, err := db.QueryContext(ctx, query+" ORDER BY r.id, f.name, f.id, v.position, v.id", args...)
 	if err != nil {
@@ -205,13 +225,7 @@ func Search(ctx context.Context, db Reader, filter Filter) ([]Variant, error) {
 		if err != nil {
 			return nil, err
 		}
-		reason, err := filter.Check(v)
-		if err != nil {
-			return nil, err
-		}
-		if reason == "" {
-			found = append(found, v)
-		}
+		found = append(found, v)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

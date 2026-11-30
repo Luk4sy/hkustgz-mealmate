@@ -16,10 +16,29 @@ import (
 	rt "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/runtime"
 )
 
-// DevelopmentHandler is only mounted by the opt-in loopback calculator binary.
+// DevelopmentHandler exposes the Calculator's opt-in loopback routes.
 func DevelopmentHandler(m *runs.Manager, token string) http.Handler {
+	return developmentHandler(m, token, false)
+}
+
+// CatalogHandler adds conversation discovery for the local dining workspace.
+func CatalogHandler(m *runs.Manager, token string) http.Handler {
+	return developmentHandler(m, token, true)
+}
+
+func developmentHandler(m *runs.Manager, token string, dining bool) http.Handler {
 	const owner = "local-developer"
 	mux := http.NewServeMux()
+	if dining {
+		mux.HandleFunc("GET /api/v2/conversations", func(w http.ResponseWriter, r *http.Request) {
+			items, err := m.ConversationSummaries(r.Context(), owner)
+			respond(w, 200, map[string]any{"conversations": items}, err)
+		})
+		mux.HandleFunc("GET /api/v2/conversations/{c}", func(w http.ResponseWriter, r *http.Request) {
+			item, err := m.ConversationSummary(r.Context(), owner, r.PathValue("c"))
+			respond(w, 200, item, err)
+		})
+	}
 	mux.HandleFunc("POST /api/v2/conversations", func(w http.ResponseWriter, r *http.Request) {
 		id, err := m.Conversation(r.Context(), owner)
 		respond(w, 201, map[string]string{"id": id}, err)

@@ -45,11 +45,21 @@ type Step struct {
 	Invocation   string
 }
 type Receipt struct {
-	InputRev int      `json:"input_rev"`
-	Status   string   `json:"status"`
-	Code     string   `json:"code,omitempty"`
-	ID       string   `json:"obs_id,omitempty"`
-	Value    *float64 `json:"value,omitempty"`
+	InputRev  int             `json:"input_rev"`
+	Status    string          `json:"status"`
+	Code      string          `json:"code,omitempty"`
+	ID        string          `json:"obs_id,omitempty"`
+	Value     *float64        `json:"value,omitempty"`
+	Wire      json.RawMessage `json:"-"`
+	Committed bool            `json:"-"`
+}
+
+func (r Receipt) MarshalJSON() ([]byte, error) {
+	if len(r.Wire) != 0 {
+		return r.Wire, nil
+	}
+	type calculatorReceipt Receipt
+	return json.Marshal(calculatorReceipt(r))
 }
 
 func Rejected(code string) Receipt { return Receipt{Status: "not_executed", Code: code} }
@@ -64,6 +74,8 @@ type Ledger interface {
 }
 type Config struct {
 	Tools                 []ToolDefinition
+	Instruction           string
+	RunContext            func(context.Context, Ledger) ([]model.Message, error)
 	Timeout               time.Duration
 	ModelLimit, ToolLimit int
 	Calculate             func(context.Context, Arguments) (float64, error)
@@ -90,15 +102,16 @@ type binding struct {
 	receipt *Receipt
 }
 type Session struct {
-	ledger    Ledger
-	config    Config
-	provider  model.Model
-	sdk       runner.SteerableRunner
-	mu        sync.Mutex
-	tools     map[string]ToolDefinition
-	calls     map[string]*binding
-	failure   error
-	committed bool
+	ledger          Ledger
+	config          Config
+	provider        model.Model
+	sdk             runner.SteerableRunner
+	mu              sync.Mutex
+	tools           map[string]ToolDefinition
+	calls           map[string]*binding
+	failure         error
+	committed       bool
+	contextMessages []model.Message
 }
 
 func New(provider model.Model, ledger Ledger, config Config) (*Session, error) {
@@ -124,7 +137,11 @@ func New(provider model.Model, ledger Ledger, config Config) (*Session, error) {
 		s.tools[name] = def
 		registered = append(registered, &nativeTool{s: s, definition: def})
 	}
-	a := llmagent.New("mealmate-v2", llmagent.WithModel(guardModel{s}), llmagent.WithTools(registered), llmagent.WithToolCallbacks(callbacks), llmagent.WithEnableParallelTools(false), llmagent.WithMaxLLMCalls(s.config.ModelLimit), llmagent.WithMaxToolIterations(s.config.ToolLimit), llmagent.WithGenerationConfig(model.GenerationConfig{Stream: false}), llmagent.WithInstruction("Read the user text in each authenticated input envelope. Use one declared native tool at a time. Only a registered finish tool can commit a result."))
+	instruction := "Read the user text in each authenticated input envelope. Use one declared native tool at a time. Only a registered finish tool can commit a result."
+	if config.Instruction != "" {
+		instruction += "\n" + config.Instruction
+	}
+	a := llmagent.New("mealmate-v2", llmagent.WithModel(guardModel{s}), llmagent.WithTools(registered), llmagent.WithToolCallbacks(callbacks), llmagent.WithEnableParallelTools(false), llmagent.WithMaxLLMCalls(s.config.ModelLimit), llmagent.WithMaxToolIterations(s.config.ToolLimit), llmagent.WithGenerationConfig(model.GenerationConfig{Stream: false}), llmagent.WithInstruction(instruction))
 	r := runner.NewRunner("mealmate-v2", a)
 	var ok bool
 	s.sdk, ok = r.(runner.SteerableRunner)
@@ -137,6 +154,14 @@ func New(provider model.Model, ledger Ledger, config Config) (*Session, error) {
 func (s *Session) Steer(id string, i Input) error { return s.sdk.EnqueueUserMessage(id, i.Message()) }
 func (s *Session) Run(ctx context.Context, owner, id string, i Input, ready func()) error {
 	defer s.sdk.Close()
+	if s.config.RunContext != nil {
+		messages, err := s.config.RunContext(ctx, s.ledger)
+		if err != nil {
+			ready()
+			return err
+		}
+		s.contextMessages = messages
+	}
 	events, err := s.sdk.Run(ctx, owner, id, i.Message(), agent.WithRequestID(id), agent.WithToolCallArgumentsJSONRepairEnabled(false))
 	ready()
 	if err != nil {
@@ -218,7 +243,7 @@ func (t *nativeTool) Call(ctx context.Context, args []byte) (any, error) {
 	defer s.mu.Unlock()
 	result.InputRev = b.step.Rev
 	b.receipt = &result
-	if t.definition.Declaration.Name == "finish" && result.Status == "committed" {
+	if t.definition.Declaration.Name == "finish" && (result.Committed || result.Status == "committed") {
 		s.committed = true
 	}
 	return result, nil

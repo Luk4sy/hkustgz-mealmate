@@ -39,15 +39,30 @@ func (t meteredTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	return t.next.RoundTrip(r)
 }
+
+const DeepSeekBaseURL = "https://api.deepseek.com/v1"
+
 func NewProvider(name, key, base string, client *http.Client, retries int) model.Model {
+	return newProvider(name, key, base, client, retries)
+}
+
+func NewDeepSeekProvider(name, key string, client *http.Client) model.Model {
+	return newProvider(name, key, DeepSeekBaseURL, client, 0, openai.WithExtraFields(map[string]any{
+		"thinking":    map[string]string{"type": "disabled"},
+		"tool_choice": "required",
+	}))
+}
+
+func newProvider(name, key, base string, client *http.Client, retries int, extra ...openai.Option) model.Model {
 	metered := *client
 	next := client.Transport
 	if next == nil {
 		next = http.DefaultTransport
 	}
 	metered.Transport = meteredTransport{next}
-	return openai.New(name, openai.WithBaseURL(base), openai.WithAPIKey(key),
-		openai.WithOpenAIOptions(openaiopt.WithHTTPClient(&metered), openaiopt.WithMaxRetries(retries)))
+	options := []openai.Option{openai.WithBaseURL(base), openai.WithAPIKey(key),
+		openai.WithOpenAIOptions(openaiopt.WithHTTPClient(&metered), openaiopt.WithMaxRetries(retries))}
+	return openai.New(name, append(options, extra...)...)
 }
 
 type guardModel struct{ s *Session }
@@ -87,7 +102,20 @@ func (m guardModel) GenerateContent(ctx context.Context, q *model.Request) (<-ch
 	providerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	providerCtx = context.WithValue(providerCtx, requestMeterKey{}, func(ctx context.Context) error { return s.ledger.RecordHTTP(ctx, step) })
-	stream, err := s.provider.GenerateContent(providerCtx, q)
+	request := q
+	if len(s.contextMessages) != 0 {
+		copied := *q
+		first := 0
+		for first < len(q.Messages) && q.Messages[first].Role == model.RoleSystem {
+			first++
+		}
+		copied.Messages = make([]model.Message, 0, len(q.Messages)+len(s.contextMessages))
+		copied.Messages = append(copied.Messages, q.Messages[:first]...)
+		copied.Messages = append(copied.Messages, s.contextMessages...)
+		copied.Messages = append(copied.Messages, q.Messages[first:]...)
+		request = &copied
+	}
+	stream, err := s.provider.GenerateContent(providerCtx, request)
 	if err != nil || stream == nil {
 		return nil, s.fail(Fault("provider_error"))
 	}

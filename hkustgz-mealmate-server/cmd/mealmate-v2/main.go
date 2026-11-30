@@ -131,19 +131,33 @@ type developmentService struct {
 func openDevelopmentService(ctx context.Context, args []string, newProvider func(name, baseURL string) model.Model) (_ *developmentService, err error) {
 	fs := flag.NewFlagSet("mealmate-v2", flag.ContinueOnError)
 	dev := fs.Bool("dev-calculator", false, "enable the local development calculator")
+	dining := fs.Bool("catalog-agent", false, "enable the local dining agent with a verified Catalog")
+	realModel := fs.Bool("deepseek", false, "use the official DeepSeek API with local environment credentials")
 	listen := fs.String("listen", "127.0.0.1:8092", "numeric loopback listen address")
 	provider := fs.String("provider", "", "loopback HTTP OpenAI-compatible model base URL")
 	modelName := fs.String("model", "calculator-test", "local model name")
-	path := fs.String("db", "", "dedicated Slice 1 SQLite file")
+	path := fs.String("db", "", "dedicated Runtime SQLite file")
 	catalogPath := fs.String("catalog-db", "", "fixed published Catalog SQLite file")
 	catalogDigest := fs.String("catalog-sha256", "", "expected SHA-256 of the Catalog file")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
 	host, _, addrErr := net.SplitHostPort(*listen)
-	u, urlErr := url.Parse(*provider)
-	if !*dev || *path == "" || addrErr != nil || !loopback(host) || urlErr != nil || u.Scheme != "http" || !loopback(u.Hostname()) || u.User != nil {
-		return nil, errors.New("require -dev-calculator, -db, and numeric loopback listener/provider")
+	base := *provider
+	if *realModel {
+		if !*dining || *dev || base != "" {
+			return nil, errors.New("-deepseek requires -catalog-agent and the fixed official endpoint")
+		}
+		*modelName = strings.TrimSpace(os.Getenv("MEALMATE_MODEL"))
+		if *modelName == "" || strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) == "" {
+			return nil, errors.New("DeepSeek mode requires DEEPSEEK_API_KEY and MEALMATE_MODEL")
+		}
+		base = rt.DeepSeekBaseURL
+	}
+	u, urlErr := url.Parse(base)
+	if *dev == *dining || *path == "" || addrErr != nil || !loopback(host) || urlErr != nil || u.User != nil ||
+		(!*realModel && (u.Scheme != "http" || !loopback(u.Hostname()))) {
+		return nil, errors.New("require one of -dev-calculator or -catalog-agent, -db, and numeric loopback listener/provider")
 	}
 	if fs.NArg() != 0 {
 		return nil, errors.New("unexpected positional arguments")
@@ -165,7 +179,7 @@ func openDevelopmentService(ctx context.Context, args []string, newProvider func
 			digestSet = true
 		}
 	})
-	if catalogSet != digestSet {
+	if catalogSet != digestSet || (*dining && !catalogSet) {
 		return nil, errors.New("supply both -catalog-db and -catalog-sha256")
 	}
 	if catalogSet {
@@ -233,14 +247,24 @@ func openDevelopmentService(ctx context.Context, args []string, newProvider func
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s.manager, err = runs.NewManager(managerParent, s.runtimeDB, p, rt.WithDevelopmentCalculator(rt.Config{}))
+	var config rt.Config
+	if *dining {
+		config = runs.WithCatalog(config, s.catalogDB, strings.ToLower(*catalogDigest))
+	} else {
+		config = rt.WithDevelopmentCalculator(config)
+	}
+	s.manager, err = runs.NewManager(managerParent, s.runtimeDB, p, config)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s.server = &http.Server{Addr: *listen, Handler: httpapi.DevelopmentHandler(s.manager, token), ReadHeaderTimeout: 5 * time.Second}
+	handler := httpapi.DevelopmentHandler(s.manager, token)
+	if *dining {
+		handler = httpapi.CatalogHandler(s.manager, token)
+	}
+	s.server = &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	return s, nil
 }
 
@@ -313,10 +337,13 @@ func (s *developmentService) run(ctx context.Context) (err error) {
 }
 
 func serve(ctx context.Context, args []string) error {
-	// Restrict this developer-only provider to the explicitly configured endpoint.
+	// Redirects could leave the approved endpoint or forward a provider credential.
 	client := &http.Client{Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	s, err := openDevelopmentService(ctx, args, func(name, baseURL string) model.Model {
+		if baseURL == rt.DeepSeekBaseURL {
+			return rt.NewDeepSeekProvider(name, strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")), client)
+		}
 		return rt.NewProvider(name, "local-test", baseURL, client, 0)
 	})
 	if err != nil {
