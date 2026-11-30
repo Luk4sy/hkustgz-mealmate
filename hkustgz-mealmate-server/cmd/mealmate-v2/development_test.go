@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,14 +73,39 @@ func TestDevelopmentExclusiveRecovery(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("development service did not call local provider")
 	}
-	other, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
-	defer cancel()
-	args[len(args)-1] = "127.0.0.1:0"
-	if err := serve(other, args); err == nil {
-		t.Fatal("second service obtained an active database")
-	}
-	snapshot, err := request("GET", "/runs/"+run["run_id"].(string), "")
-	if err != nil || snapshot["status"] != "running" {
-		t.Fatal(snapshot, err)
+	for _, tc := range []struct {
+		name, want string
+		link       func(string, string) error
+	}{
+		{name: "same_path", want: "lock unavailable"},
+		{name: "symlink", want: "lock unavailable", link: os.Symlink},
+		{name: "hard_link", want: "hard link", link: os.Link},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			otherPath := db
+			if tc.link != nil {
+				otherPath = filepath.Join(t.TempDir(), "runtime-alias.db")
+				if err := tc.link(db, otherPath); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The primary already holds this address. A wrongly admitted
+			// startup still runs recovery before hitting the listen error.
+			other, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			err := serve(other, []string{"-dev-calculator", "-db", otherPath, "-provider", stub.URL, "-listen", addr})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("second startup error = %v, want %q", err, tc.want)
+			}
+			if tc.link != nil {
+				if _, err := os.Lstat(otherPath + ".lock"); !os.IsNotExist(err) {
+					t.Errorf("second startup touched the alias lock path: %v", err)
+				}
+			}
+			snapshot, err := request("GET", "/runs/"+run["run_id"].(string), "")
+			if err != nil || snapshot["status"] != "running" || snapshot["error_code"] != nil {
+				t.Fatalf("primary Run changed after the rejected startup: %v, %v", snapshot, err)
+			}
+		})
 	}
 }
