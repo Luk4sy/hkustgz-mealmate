@@ -1,0 +1,140 @@
+# MealMate V2 Web · 适配器契约与后端对接要求
+
+`web-v2/` 已接入 Backend V2 本地 Catalog 会话和 Run API。端点及请求字段以 Backend V2 技术设计和共享 Spec 为准。本文也保留演示适配器的领域契约和后续接入项。
+
+## 已接入的 HTTP 协议
+
+- `GET/POST /api/v2/conversations` 列出或创建会话。`GET /api/v2/conversations/{id}` 读取摘要，`/messages` 读取有序历史。服务未提供时间字段，UI 省略相应时间。
+- `POST /api/v2/conversations/{id}/runs` 使用 `{client_message_id,text}` 受理一轮。`GET /api/v2/runs/{id}/events` 订阅 SSE。结果事件包含结构化卡片与持久化助手消息编号。适配器校验帧编号、Run 和会话归属，并以编号去重。
+- 重连时携带 `Last-Event-ID`，可用 Run 快照和历史恢复服务端已提交的结果。提交响应丢失时通过 `/conversations/{id}/requests/{client_message_id}` 查询原编号。未确认编号与正文保存在当前浏览器标签页，以便刷新后恢复查询或手动按原编号重试。
+- `POST /api/v2/runs/{id}/cancel` 发出停止请求。停止订阅不会中止服务端 Run。
+- 结果适配器共用同一转换函数处理 SSE 顶层结果，以及快照和历史中的 `recommendation_result`。列表成交价从整数分换算为元，缺失或未确定成交价显示为未知。备选与符合条件的菜品分别展示。
+
+## 1. 边界
+
+界面只依赖一个接口 `MealMateAdapter`，定义在 [src/adapters/types.ts](../src/adapters/types.ts)：
+
+| 部分 | 用途 | 当前实现 |
+| --- | --- | --- |
+| `agent` | 会话列表、读取会话、新建、删除、发送消息（流式事件）、取消运行 | 演示实现 [demo/agent.ts](../src/adapters/demo/agent.ts)，HTTP 会话和 Run 实现 [http/v2Agent.ts](../src/adapters/http/v2Agent.ts) |
+| `catalog` | 餐厅/菜品检索、分类、区域、餐厅详情与菜单、菜品详情。**不得调用 LLM** | 演示实现 [src/adapters/demo/catalog.ts](../src/adapters/demo/catalog.ts) |
+| `profile` | 账号、口味偏好、忌口、界面语言 | 演示实现 [src/adapters/demo/index.ts](../src/adapters/demo/index.ts) |
+
+适配器由 [src/app/App.tsx](../src/app/App.tsx) 的 `createAdapter` 选择：
+
+- 默认使用 `demo`。全部数据为虚构示例，界面显示「演示」标记。
+- 设置 `VITE_MEALMATE_ADAPTER=http` 后使用 [HTTP 适配器](../src/adapters/http/index.ts)。启动和代理配置见 [README](../README.md)。
+
+## 2. 领域类型
+
+完整定义见 [src/contracts/domain.ts](../src/contracts/domain.ts) 和 [src/contracts/agent.ts](../src/contracts/agent.ts)。要点：
+
+- 未知值一律为 `null`：价格、区域、地址、营业时间、规格名都可能为 `null`。界面显示为「未知 / 未收录」。
+- `priceYuan: null` 不能显示为 0，也不能满足任何预算条件。
+- `MatchInfo.status` 取值为 `met`、`unknown` 或 `unmet`。数据无法证明的条件（例如“未标注辣度”）必须用 `unknown`，不能写成 `met`。
+- 每条记录都有 `demo` 字段。真实适配器必须填 `false`。
+- `ResultBlock` 是消息流中的结果块，共四种：
+  - `dishes`：一批菜品推荐卡，带批次号；
+  - `restaurants`：餐厅推荐列表；
+  - `comparison`：结构化对比；
+  - `notice`：提示或警告。
+
+  所有结果都在消息流里展示，没有独立的结果面板。
+
+一条菜品推荐示例：
+
+```json
+{
+  "dish": {
+    "id": "d-beef-noodle",
+    "name": "红烧牛肉面",
+    "restaurantId": "r-noodle",
+    "restaurantName": "面面俱到 · 手工面",
+    "area": "北区食堂 1F",
+    "category": "汤面",
+    "imageUrl": null,
+    "tags": ["牛肉", "汤面", "微辣"],
+    "demo": true
+  },
+  "variant": { "id": "d-beef-noodle-v1", "name": "小份", "priceYuan": 16 },
+  "reason": "大块牛腱，清汤红油可选。",
+  "matches": [
+    { "label": "¥20 以内", "status": "met" },
+    { "label": "营业状态未知", "status": "unknown" }
+  ]
+}
+```
+
+一张对比表示例：`rows[].values` 与 `subjects` 一一对应；`best` 是该行占优的列，`pick` 是建议的列。
+
+```json
+{
+  "title": "红烧牛肉面 vs 番茄鸡蛋面",
+  "subjects": [
+    { "ref": { "kind": "dish", "id": "d-beef-noodle", "name": "红烧牛肉面", "restaurantId": "r-noodle" }, "label": "红烧牛肉面", "sublabel": "面面俱到 · 手工面" },
+    { "ref": { "kind": "dish", "id": "d-tomato-noodle", "name": "番茄鸡蛋面", "restaurantId": "r-noodle" }, "label": "番茄鸡蛋面", "sublabel": "面面俱到 · 手工面" }
+  ],
+  "rows": [
+    { "label": "最低价", "values": ["¥16.00", "¥13.00"], "best": 1, "differs": true },
+    { "label": "营业状态", "values": ["营业中", "营业中"], "best": null, "differs": false }
+  ],
+  "summary": "按你的条件（¥15 以内），更建议「番茄鸡蛋面」：最低 ¥13。",
+  "pick": 1
+}
+```
+
+## 3. 运行事件流（mock 契约）
+
+`agent.sendMessage(input, onEvent, signal)` 依次推送 `RunEvent`，在终态事件之后 resolve：
+
+| 事件 | 含义 | 界面表现 |
+| --- | --- | --- |
+| `run.accepted` | 服务端已受理，给出 `runId`、用户消息与助手消息编号 | 进度块出现 |
+| `run.stage` | 面向用户的阶段：`understanding`、`searching`、`checking`、`composing` | 四步进度条 |
+| `tool.started` / `tool.finished` | 安全的工具摘要，例如「检索校园菜单 · 23 道候选」 | 进度块中的步骤列表 |
+| `text.delta` | 正文增量 | 逐段显示正文 |
+| `block` | 一个结果块 | 卡片、列表、对比表或提示 |
+| `conditions` | 本轮完成后生效的条件 | 页头条件栏 |
+| `suggestions` | 建议的追问 | 「接着问」按钮 |
+| `title` | 会话标题 | 侧栏与页头 |
+| `run.completed` / `run.failed` / `run.cancelled` | 终态 | 进度折叠；失败显示原因与重试；取消显示「已停止」 |
+
+约束：
+
+- 不展示模型的推理过程，也不展示原始工具回执。`tool.*` 只能携带可公开的摘要文字。
+- 终态之后到达的事件会被忽略。见 [src/state/runEvents.ts](../src/state/runEvents.ts)。
+- 订阅中断不等于运行失败。`signal` 中止只停止订阅；流没有收到终态就结束时，界面标记为 `interrupted`（结果未知），并提供「重新发送」，不会把它当作失败。
+- 只有 `run.completed` 前的 `conditions` 会更新页头条件。被取消或失败的运行不改变条件。
+- 「重新发送」使用新的 `clientMessageId`，并带上原文和原附带实体。
+
+## 4. 后续对接项
+
+V1 兼容映射见 [legacy.ts](../src/adapters/http/legacy.ts)。下面列出完整工作区还需要的能力。
+
+| 编号 | 需要的能力 | 前端用途 | 现状 |
+| --- | --- | --- | --- |
+| B1 | 结构化阶段：`progress` 带 `stage`（四个枚举值之一）和可选的工具摘要 `{id, label, status, detail}` | 四步进度和步骤列表 | V1 的 `progress` 只有一段自由文本，暂时映射为一条步骤 |
+| B2 | 取消运行的接口，按 `request_id` 幂等 | 「停止」按钮 | 本地 V2 Run 接口已提供并接入 |
+| B3 | `result` 内的结构化块：餐厅推荐（地址、营业时间、代表菜）、对比表（`rows`、`best`、`pick`、`summary`）、`MatchInfo` | 餐厅列表、对比表、匹配标签 | V1 只有 `cards`、`alternatives`、`restaurant_cards` 和 `warnings` |
+| B4 | 生效条件快照（餐次、预算、口味、忌口、区域），以及本轮是否修改了条件 | 页头条件栏 | 未提供 |
+| B5 | 消息可附带多个实体引用（餐厅或菜品） | 上下文 chip、从详情页「加入对话」 | V1 只有单个 `card_ref`，且必须指向历史助手消息中的卡片 |
+| B6 | 会话标题和最后一条摘要 | 侧栏「最近对话」 | 本地 V2 提供标题，最后一条摘要尚待接入 |
+| B7 | 删除会话 | 资料页对话记录 | 本地 HTTP 模式未接入 |
+| B8 | Explore 检索：按关键词、分类、区域、营业状态查餐厅；按关键词、分类、区域、价格上限查菜品；列出分类和区域。全部不经过 LLM | Explore 页面 | V1 `GET /api/v1/foods` 要求 `budget_yuan`，没有餐厅检索、分类和区域列表 |
+| B9 | 餐厅详情：地址、营业时间、简介、价格区间 | 餐厅详情页 | V1 只有 `/restaurants/{id}/menu`，详情字段不全 |
+| B10 | 账号显示名和界面语言的存储 | 资料页 | V1 资料只有偏好和忌口 |
+
+新增字段应先同步共享 Spec 和 `src/contracts/`。本地开发代理只服务回环地址。生产账号、登录与身份隔离仍待接入。
+
+## 5. 演示适配器的边界
+
+- 演示助手 [src/adapters/demo/script.ts](../src/adapters/demo/script.ts) 按关键词生成脚本，不是 AI，也不代表 Backend V2 的行为。
+- 关键词与对应场景：
+  - 「比较」「对比」：对比表；
+  - 「换一批」：新一批，排除已展示过的菜；
+  - 「哪家」「店」：餐厅列表；
+  - 「模拟失败」：失败状态；
+  - 只附带一道菜：对这道菜的说明；
+  - 其他：推荐菜品。
+- 设置预算后，价格未知的菜不会进入预算内结果；已打烊的餐厅不推荐；数据无法证明的口味条件标为「未确认」。
+- 演示会话保存在浏览器 `localStorage`（`mealmate.v2.demo.*`），只在本机可见，清除站点数据即重置。
