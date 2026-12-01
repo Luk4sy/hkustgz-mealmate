@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/catalog"
@@ -96,7 +97,7 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 	var selected []catalogSelection
 	var hasSource bool
 	shown := map[catalog.Reference]bool{}
-	for _, ref := range proposal.Refs {
+	for i, ref := range proposal.Refs {
 		o, err := l.finalCatalogObservation(ctx, ref.Observation, digest, state.Version, rev)
 		if err != nil {
 			return result, err
@@ -113,10 +114,20 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 			return result, rejectCatalog("invalid_observation")
 		}
 		if proposal.Kind == "detail" && o.Tool != "get_dish_details" && o.Tool != "get_restaurant_menu" {
-			return result, rejectCatalog("invalid_observation")
+			return result, &catalogObservationCorrection{
+				Field: fmt.Sprintf("refs[%d]", i), RejectedObsID: o.Receipt.ID,
+				ObservedTool: o.Tool, ObservedPurpose: o.Scope.Purpose,
+				RequiredTools: []string{"get_dish_details", "get_restaurant_menu"},
+				Hint:          "Use get_dish_details for this exact dish or get_restaurant_menu for this exact restaurant. For search results, keep the search reference and use finish search.",
+			}
 		}
 		if proposal.Kind == "search" && !search {
-			return result, rejectCatalog("invalid_observation")
+			return result, &catalogObservationCorrection{
+				Field: fmt.Sprintf("refs[%d]", i), RejectedObsID: o.Receipt.ID,
+				ObservedTool: o.Tool, ObservedPurpose: o.Scope.Purpose,
+				RequiredTools: []string{"search_dishes", "search_restaurants"},
+				Hint:          "For a menu or dish detail, use finish detail with this observation and the exact entity it contains. For search results, use an existing search observation containing the entity, or run the appropriate search if needed.",
+			}
 		}
 		selection, err := resolveCatalogSelection(ref, o)
 		if err != nil {
@@ -135,13 +146,21 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		slices.SortStableFunc(selected, compareCatalogSourceOrder)
 	}
 	var alternatives []catalogSelection
-	for _, ref := range proposal.Alternatives {
+	for i, ref := range proposal.Alternatives {
 		o, err := l.finalCatalogObservation(ctx, ref.Observation, digest, state.Version, rev)
 		if err != nil {
 			return result, err
 		}
-		if o.Receipt.Status != "ok" || o.Scope.Purpose != "alternatives" {
+		if o.Receipt.Status != "ok" {
 			return result, rejectCatalog("invalid_observation")
+		}
+		if o.Scope.Purpose != "alternatives" {
+			return result, &catalogObservationCorrection{
+				Field: fmt.Sprintf("alternative_refs[%d]", i), RejectedObsID: o.Receipt.ID,
+				ObservedTool: o.Tool, ObservedPurpose: o.Scope.Purpose,
+				RequiredTools: []string{"search_dishes", "search_restaurants"}, RequiredPurpose: "alternatives",
+				Hint: "Omit alternative_refs if you have no qualifying alternative to show. Otherwise, use an eligible search observation with purpose alternatives. Keep valid matching items in refs.",
+			}
 		}
 		selection, err := resolveCatalogSelection(ref, o)
 		if err != nil {

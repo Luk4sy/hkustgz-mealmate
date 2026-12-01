@@ -37,7 +37,10 @@ If an existing meal filter would restrict a separate price check, resolve the ex
 A starting price or reference price cannot confirm the selling price. Do not treat it as meeting a budget.
 For an opening-hours question, use search_restaurants with filter.at and finish search with the restaurant reference. Use dish or menu details when the user asks about food.
 Recorded restaurant hours describe the Catalog schedule. They cannot confirm live opening or inventory.
-Finish with exact references from the current Run's Observations. Do not supply text or prices. If a tool is rejected, use its code to correct the call.
+When asked what there is to eat at a named restaurant, resolve its identity with search_restaurants, then use get_restaurant_menu for that restaurant. For the menu answer use finish detail with the menu observation and exact restaurant or dishes from it.
+Use finish search only with search_dishes or search_restaurants observations. Use finish detail only with get_dish_details or get_restaurant_menu observations.
+Include alternative_refs only from a search with purpose "alternatives". Omit them when no such evidence is needed.
+Finish with exact references from the current Run's Observations. Do not supply text or prices. If a call is rejected, use its code to correct it. If finish returns a correction, fix the indicated field and reuse qualifying evidence already obtained.
 For an executed empty dish or restaurant search, finish no_results citing that observation. An empty restaurant menu supports detail for its exact restaurant.
 For insufficient_evidence, finish with only kind "clarify", locale, and issue {obs_id,code}. Use price_unknown, price_not_listed, or hours_unknown only when the observation has that warning.
 For Chinese input use locale zh-CN and for English use en. Use finish chat for a greeting that needs no Catalog facts.`
@@ -124,15 +127,15 @@ func catalogDeclarations() []tool.Declaration {
 	finalRef := obj(map[string]*tool.Schema{"obs_id": str, "entity_ref": entityRef}, "obs_id")
 	return []tool.Declaration{
 		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Put an explicit meal budget or time in changes. For a one-off price-cap check by dish name, include filter.max_price_fen if the dish is within the current meal scope. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
-		{Name: "search_restaurants", Description: "Find restaurants by stored name or exact IDs. A budget or dish filter requires an eligible representative dish.", InputSchema: obj(restaurants, "purpose")},
-		{Name: "get_dish_details", Description: "Read one exact dish. For comparisons, make one call and wait for its receipt before querying the next card. Include the source message ID for a historical card. Use original for the selected variant and all only when requested.", InputSchema: obj(map[string]*tool.Schema{
+		{Name: "search_restaurants", Description: "Resolve restaurants by stored name or exact IDs. Cite this tool for finish search. For food at a named restaurant, use its exact ID to read get_restaurant_menu next. A budget or dish filter requires an eligible representative dish.", InputSchema: obj(restaurants, "purpose")},
+		{Name: "get_dish_details", Description: "Read one exact dish. Cite this tool for finish detail about that dish. For comparisons, make one call and wait for its receipt before querying the next card. Include the source message ID for a historical card. Use original for the selected variant and all only when requested.", InputSchema: obj(map[string]*tool.Schema{
 			"ref": inputRef, "variants": enum("original", "all"), "as_of": asOf,
 		}, "ref")},
-		{Name: "get_restaurant_menu", Description: "List a restaurant's captured menu with all active variants per food. Default 20 foods, maximum 50. Use an exact restaurant ID or a verified restaurant observation reference.", InputSchema: obj(map[string]*tool.Schema{
+		{Name: "get_restaurant_menu", Description: "List the captured menu for one exact restaurant, with all active variants per food. Cite this observation with finish detail for that restaurant or dishes returned by this tool. Default 20 foods, maximum 50. Supply an exact restaurant ID or a verified restaurant observation reference.", InputSchema: obj(map[string]*tool.Schema{
 			"restaurant_id": str, "ref": obj(map[string]*tool.Schema{"restaurant_id": str, "obs_id": str}, "restaurant_id", "obs_id"),
 			"at": str, "cursor": str, "limit": integer,
 		})},
-		{Name: "finish", Description: "Submit the final answer as verified observations and exact entity references. No free text or prices. A correct commit ends this Run.", InputSchema: obj(map[string]*tool.Schema{
+		{Name: "finish", Description: "Submit the final answer using exact entity references. Search uses search_dishes or search_restaurants; detail uses get_dish_details or get_restaurant_menu. Use alternative_refs only for observations produced with purpose alternatives. Follow a rejection's correction field using existing valid evidence. A correct commit ends this Run.", InputSchema: obj(map[string]*tool.Schema{
 			"kind": enum("recommend", "search", "compare", "detail", "clarify", "no_results", "chat"),
 			"refs": array(finalRef), "alternative_refs": array(finalRef), "reason_codes": array(enum(catalogFinishReasons...)),
 			"comparison": obj(map[string]*tool.Schema{"dimensions": array(enum(catalogComparisonDimensions...)), "preferred_ref": entityRef}, "dimensions"),

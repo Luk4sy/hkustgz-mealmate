@@ -25,20 +25,29 @@ type catalogRejection string
 func (e catalogRejection) Error() string { return string(e) }
 func rejectCatalog(code string) error    { return catalogRejection(code) }
 
-type catalogReceipt struct {
-	Status     string          `json:"status"`
-	ID         string          `json:"obs_id,omitempty"`
-	InputRev   int             `json:"input_rev"`
-	Data       json.RawMessage `json:"data"`
-	Code       string          `json:"code,omitempty"`
-	Warnings   []string        `json:"warnings"`
-	NextCursor *string         `json:"next_cursor"`
+// A correction guides the model to reuse evidence already bound to its Run.
+type catalogObservationCorrection struct {
+	Field           string   `json:"field"`
+	RejectedObsID   string   `json:"rejected_obs_id"`
+	ObservedTool    string   `json:"observed_tool"`
+	ObservedPurpose string   `json:"observed_purpose,omitempty"`
+	RequiredTools   []string `json:"required_tools"`
+	RequiredPurpose string   `json:"required_purpose,omitempty"`
+	Hint            string   `json:"hint"`
 }
 
-func catalogRejectedReceipt(rev int, code string) (json.RawMessage, error) {
-	return json.Marshal(catalogReceipt{
-		Status: "not_executed", InputRev: rev, Code: code, Data: json.RawMessage("{}"), Warnings: []string{},
-	})
+func (*catalogObservationCorrection) Error() string { return "invalid_observation" }
+func (*catalogObservationCorrection) Unwrap() error { return rejectCatalog("invalid_observation") }
+
+type catalogReceipt struct {
+	Status     string                        `json:"status"`
+	ID         string                        `json:"obs_id,omitempty"`
+	InputRev   int                           `json:"input_rev"`
+	Data       json.RawMessage               `json:"data"`
+	Code       string                        `json:"code,omitempty"`
+	Warnings   []string                      `json:"warnings"`
+	NextCursor *string                       `json:"next_cursor"`
+	Correction *catalogObservationCorrection `json:"correction,omitempty"`
 }
 
 func decodeCatalogObject(raw json.RawMessage, dst any) error {
@@ -81,7 +90,12 @@ func (l *live) executeCatalogTool(ctx context.Context, db *sql.DB, digest string
 	}
 	var rejected catalogRejection
 	if errors.As(err, &rejected) {
-		return catalogRejectedReceipt(call.Step.Rev, string(rejected))
+		var correction *catalogObservationCorrection
+		errors.As(err, &correction)
+		return json.Marshal(catalogReceipt{
+			Status: "not_executed", InputRev: call.Step.Rev, Code: string(rejected),
+			Data: json.RawMessage("{}"), Warnings: []string{}, Correction: correction,
+		})
 	}
 	return body, err
 }
