@@ -30,7 +30,7 @@ Use exact restaurant IDs, obtained with search_restaurants when needed; do not p
 For an independent restaurant list, include the current fact intent in the first search_restaurants call. Use purpose "discover" and leave meal conditions unchanged.
 For "学校目前有什么餐厅？" with current input_seq 1 and no requested filters, call:
 search_restaurants({"purpose":"discover","intent":{"kind":"fact","source_input_seq":1,"clauses":[]}})
-Use the returned Observation in finish search. Without a bound intent, discovery is for internal entity resolution only and cannot supply evidence for finish search or no_results.
+Use the returned Observation in finish search. Without a bound intent, discovery is for internal entity resolution only and cannot supply evidence for finish search, compare or no_results.
 To request a different batch, include a hard replace_batch clause and the excluded_food_ids change, both with value previous_recommendations. The server derives the food IDs from committed recommendations.
 To omit the last recommended restaurant, use a hard exclude_previous_restaurant clause and the excluded_restaurant_ids change with value previous_recommendation_restaurant. Clear a conflicting previous restaurant_id in the same change batch. Keep the budget and other conditions.
 For ambiguous_restaurant_reference, use dialogue previous_restaurant_ambiguous. For a separate persisted-card price question use get_dish_details without changes. For an independent Catalog search, use intent.kind "fact" and purpose "discover". If the fact request is scoped by keyword, category or time, publish the scoped search instead of substituting an unfiltered detail.

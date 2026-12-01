@@ -63,7 +63,7 @@ func (l *live) executeCatalogFinish(ctx context.Context, db *sql.DB, digest stri
 			return nil, err
 		}
 	}
-	result, err := l.verifyCatalogProposal(ctx, db, digest, state, call.Step.Rev, proposal)
+	result, err := l.verifyCatalogProposal(ctx, db, digest, state, call.Step.Rev, proposal, call.RequireIntent)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (l *live) finalCatalogObservation(ctx context.Context, id, digest string, v
 }
 
 func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest string, state catalogConstraintState, rev int,
-	proposal catalogFinishArgs) (recommendationPayload, error) {
+	proposal catalogFinishArgs, requireIntent bool) (recommendationPayload, error) {
 	result := recommendationPayload{Kind: proposal.Kind, Items: []recommendationItem{}, Alternatives: []recommendationItem{}}
 	if proposal.Dialogue != nil {
 		if err := l.checkCatalogInput(ctx, rev, proposal.Dialogue.Seq); err != nil {
@@ -132,6 +132,9 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		o, err := l.finalCatalogObservation(ctx, ref.Observation, digest, state.Version, rev)
 		if err != nil {
 			return result, err
+		}
+		if requireIntent && proposal.Kind == "compare" && o.Tool == "search_restaurants" && o.Scope.IntentSHA == "" {
+			return result, rejectCatalog("invalid_observation")
 		}
 		search := o.Tool == "search_dishes" || o.Tool == "search_restaurants"
 		if proposal.Kind == "no_results" {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/catalog"
 	"trpc.group/trpc-go/trpc-agent-go/model"
@@ -250,6 +251,42 @@ FROM v2_catalog_observation WHERE run_id=? AND tool='search_restaurants'`, run.i
 		factRefs := reviewRestaurantSearchRefs(t, bound)
 		requireReviewRestaurantResult(t, run.finish("search", "zh-CN", factRefs...), factRefs)
 	})
+}
+
+func TestSlice3RemediationReviewInternalDiscoveryCannotPublishComparison(t *testing.T) {
+	f := newSlice3Fixture(t)
+	run := f.start(t, f.conversation(t), "internal-only", "比较这两家餐厅。")
+	run.rawCatalog = true
+	unbound := run.tool("search_restaurants", `{"purpose":"discover","limit":5}`)
+	requireSlice3Receipt(t, "the internal resolver may look up restaurants", unbound, "ok", "")
+	ref := reviewRestaurantSearchRefs(t, unbound)[:2]
+	id := run.send("finish", slice3Encode(t, map[string]any{
+		"kind": "compare", "locale": "zh-CN", "refs": ref,
+		"comparison": map[string]any{"dimensions": []string{"hours"}},
+	}))
+
+	deadline := time.NewTimer(4 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case request := <-f.provider.requests:
+			run.next = request
+			wire := request.toolReceipt(t, id)
+			got := slice3Decode[slice3Receipt](t, []byte(slice3Encode(t, wire)))
+			requireSlice3Receipt(t, "unbound restaurant evidence cannot publish comparisons", got, "not_executed", "invalid_observation")
+			run.assertNoPublication()
+			return
+		case <-tick.C:
+			snapshot := catalogIntegrationJSON(t, f.server, "GET", run.path(), "", 200)
+			if snapshot["status"] != "running" {
+				t.Fatalf("unbound restaurant evidence unexpectedly settled the Run: %v", snapshot)
+			}
+		case <-deadline.C:
+			t.Fatal("no rejection or publication from the comparison proposal")
+		}
+	}
 }
 
 func reviewRestaurantSearchRefs(t *testing.T, receipt slice3Receipt) []slice3FinishRef {
