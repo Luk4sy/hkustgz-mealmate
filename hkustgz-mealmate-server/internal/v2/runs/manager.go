@@ -25,15 +25,16 @@ type Manager struct {
 	wg            sync.WaitGroup
 }
 type live struct {
-	id           string
-	owner        string
-	m            *Manager
-	gate         sync.Mutex
-	pendingInput *pendingAdmission // protected by gate
-	ctx          context.Context
-	session      *rt.Session
-	ready        chan struct{}
-	cancel       context.CancelCauseFunc
+	id            string
+	owner         string
+	m             *Manager
+	gate          sync.Mutex
+	pendingInput  *pendingAdmission   // protected by gate
+	catalogIntent *catalogBoundIntent // written only by the Run tool worker
+	ctx           context.Context
+	session       *rt.Session
+	ready         chan struct{}
+	cancel        context.CancelCauseFunc
 }
 type startKey struct{ owner, conversation string }
 

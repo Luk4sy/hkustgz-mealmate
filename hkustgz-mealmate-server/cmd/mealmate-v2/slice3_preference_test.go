@@ -481,7 +481,7 @@ func publishPreferenceQuestion(t *testing.T, run *slice3Run, code, locale string
 		}) {
 		t.Fatalf("expected one localized question about %s, got %q", code, result.Text)
 	}
-	requirePreferenceChanges(t, run, 0)
+	requireClarificationUnchangedState(t, run)
 	var observations, attempts int
 	err := run.fixture.service.runtimeDB.QueryRowContext(t.Context(), `
 SELECT (SELECT count(*) FROM v2_catalog_observation WHERE run_id=?),

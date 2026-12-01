@@ -58,7 +58,8 @@ UPDATE seed_manifest SET target_counts_json='{"restaurants":1,"foods":4,"variant
 				t.Fatal("model did not receive the last authorized 1200-fen condition")
 			}
 		}
-		first.answer(t, "query", "search_dishes", turn.args)
+		intent := 0
+		first.answer(t, "query", "search_dishes", catalogFixtureArgs(t, first.Request, "search_dishes", turn.args, &intent))
 		second := nextCatalogRequest(t, provider)
 		observed := second.toolReceipt(t, "query")
 		if observed["status"] != "ok" {

@@ -68,13 +68,15 @@ func (f *slice3Fixture) conversation(t *testing.T) string {
 }
 
 type slice3Run struct {
-	t            *testing.T
-	fixture      *slice3Fixture
-	conversation string
-	id           string
-	clientID     string
-	next         catalogModelRequest
-	calls        int
+	t              *testing.T
+	fixture        *slice3Fixture
+	conversation   string
+	id             string
+	clientID       string
+	next           catalogModelRequest
+	calls          int
+	rawCatalog     bool
+	declaredIntent int
 }
 
 func (f *slice3Fixture) start(t *testing.T, conversation, clientID, text string) *slice3Run {
@@ -125,6 +127,9 @@ func (r *slice3Run) send(tool, args string) string {
 	r.t.Helper()
 	r.calls++
 	id := fmt.Sprintf("slice3-call-%d", r.calls)
+	if !r.rawCatalog {
+		args = catalogFixtureArgs(r.t, r.next.Request, tool, args, &r.declaredIntent)
+	}
 	r.next.answer(r.t, id, tool, args)
 	r.next = catalogModelRequest{}
 	return id

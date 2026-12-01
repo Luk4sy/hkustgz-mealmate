@@ -183,7 +183,9 @@ func TestCatalogAgentCommitsWithoutExtraModelRequest(t *testing.T) {
 		`{"client_message_id":"meal-note","text":"推荐一道15元以内的午餐"}`, 202)
 	runID := started["run_id"].(string)
 	first := nextCatalogRequest(t, provider)
-	first.answer(t, "lookup", "search_dishes", `{"purpose":"recommend","changes":[{"field":"max_price_fen","op":"set","value":1500,"source_input_seq":1}]}`)
+	intent := 0
+	first.answer(t, "lookup", "search_dishes", catalogFixtureArgs(t, first.Request, "search_dishes",
+		`{"purpose":"recommend","changes":[{"field":"max_price_fen","op":"set","value":1500,"source_input_seq":1}]}`, &intent))
 	second := nextCatalogRequest(t, provider)
 	observation := second.toolReceipt(t, "lookup")
 	if observation["status"] != "ok" {

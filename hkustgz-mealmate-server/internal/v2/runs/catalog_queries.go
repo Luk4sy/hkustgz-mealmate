@@ -22,18 +22,21 @@ type catalogScope struct {
 	DetailMode     string            `json:"detail_mode,omitempty"`
 	DetailAsOf     string            `json:"detail_as_of,omitempty"`
 	DetailSourceID string            `json:"detail_source_message_id,omitempty"`
+	IntentSHA      string            `json:"intent_sha256,omitempty"`
 }
 
 type catalogQuery struct {
-	Name    string
-	Purpose string
-	Scope   catalogScope
-	Cursor  *string
-	After   json.RawMessage
-	Changes []catalogChange
-	State   catalogConstraintState
-	Source  int
-	Shown   []catalogSourceDish
+	Name              string
+	Purpose           string
+	Scope             catalogScope
+	Cursor            *string
+	After             json.RawMessage
+	Changes           []catalogChange
+	State             catalogConstraintState
+	Source            int
+	Shown             []catalogSourceDish
+	PreferenceUnknown bool
+	ApplyBudget       bool
 }
 
 type catalogMenuRef struct {
@@ -68,7 +71,7 @@ func catalogLimit(limit *int, defaultSize, maximum int) (int, error) {
 	return *limit, nil
 }
 
-func (l *live) parseCatalogQuery(ctx context.Context, call catalogToolCall, digest string, state catalogConstraintState) (catalogQuery, error) {
+func (l *live) parseCatalogQuery(ctx context.Context, db *sql.DB, call catalogToolCall, digest string, state catalogConstraintState) (catalogQuery, error) {
 	q := catalogQuery{Name: call.Name, Scope: catalogScope{Version: state.Version}}
 	switch call.Name {
 	case "search_dishes":
@@ -76,7 +79,7 @@ func (l *live) parseCatalogQuery(ctx context.Context, call catalogToolCall, dige
 		if err := decodeCatalogObject(call.Args, &args); err != nil {
 			return q, err
 		}
-		return l.searchCatalogQuery(ctx, call, digest, q, state, args)
+		return l.searchCatalogQuery(ctx, db, call, digest, q, state, args)
 
 	case "search_restaurants":
 		var args catalogRestaurantSearchArgs
@@ -90,7 +93,7 @@ func (l *live) parseCatalogQuery(ctx context.Context, call catalogToolCall, dige
 		q.Scope.RestaurantIDs = ids
 		q.Scope.RestaurantQ = strings.ToLower(strings.TrimSpace(args.Filter.Q))
 		args.Filter.Q = ""
-		return l.searchCatalogQuery(ctx, call, digest, q, state, args.catalogSearchArgs)
+		return l.searchCatalogQuery(ctx, db, call, digest, q, state, args.catalogSearchArgs)
 
 	case "get_restaurant_menu":
 		var args catalogMenuArgs
@@ -117,6 +120,16 @@ func (l *live) parseCatalogQuery(ctx context.Context, call catalogToolCall, dige
 			}
 			args.RestaurantID = args.Ref.RestaurantID
 		}
+		if call.RequireIntent {
+			if err := validateCatalogRestaurant(ctx, db, args.RestaurantID); err != nil {
+				return q, err
+			}
+			intentSHA, err := l.catalogFactScope(call, state, false, args.RestaurantID, "")
+			if err != nil {
+				return q, err
+			}
+			q.Scope.IntentSHA = intentSHA
+		}
 		q.Scope.MenuID, q.Scope.Limit, q.Cursor = args.RestaurantID, limit, args.Cursor
 		if !at.IsZero() {
 			q.Scope.Filter.At = at.UTC().Format(time.RFC3339Nano)
@@ -134,6 +147,13 @@ func (l *live) parseCatalogQuery(ctx context.Context, call catalogToolCall, dige
 		if (args.AsOf != "" && args.AsOf != "current" && args.AsOf != "shown") ||
 			(args.Variants != "" && args.Variants != "original" && args.Variants != "all") {
 			return q, rejectCatalog("invalid_arguments")
+		}
+		if call.RequireIntent {
+			intentSHA, err := l.catalogFactScope(call, state, args.Ref.SourceMessageID != nil, args.Ref.RestaurantID, args.Ref.FoodID)
+			if err != nil {
+				return q, err
+			}
+			q.Scope.IntentSHA = intentSHA
 		}
 		q.Scope.Detail, q.Scope.DetailMode = args.Ref.Reference, args.Variants
 		if args.Ref.SourceMessageID == nil && args.AsOf != "shown" {
@@ -159,7 +179,7 @@ func (l *live) parseCatalogQuery(ctx context.Context, call catalogToolCall, dige
 	}
 }
 
-func (l *live) searchCatalogQuery(ctx context.Context, call catalogToolCall, digest string, q catalogQuery, state catalogConstraintState,
+func (l *live) searchCatalogQuery(ctx context.Context, db *sql.DB, call catalogToolCall, digest string, q catalogQuery, state catalogConstraintState,
 	args catalogSearchArgs) (catalogQuery, error) {
 	switch args.Purpose {
 	case "discover", "recommend", "alternatives":
@@ -173,13 +193,48 @@ func (l *live) searchCatalogQuery(ctx context.Context, call catalogToolCall, dig
 	if err != nil {
 		return q, err
 	}
+	if call.RequireIntent {
+		var err error
+		args, err = l.prepareCatalogSearch(ctx, db, call, &q, state, args)
+		if err != nil {
+			return q, err
+		}
+	}
 	next, source, err := l.stageCatalogChanges(ctx, state, call.Step.Rev, digest, args.Changes)
 	if err != nil {
 		return q, err
 	}
-	filter, err := narrowCatalogFilter(next.Conditions, args.Filter)
+	base := next.Conditions
+	if call.RequireIntent && q.Scope.IntentSHA == "" && call.Name == "search_restaurants" {
+		// A discovery used solely to resolve a name does not adopt a
+		// previous restaurant scope. It cannot authorize publication.
+		base = catalogConditions{}
+	}
+	filter, err := narrowCatalogFilter(base, args.Filter)
 	if err != nil {
 		return q, err
+	}
+	if call.RequireIntent {
+		if err := validateCatalogSearchScope(ctx, db, &q, catalogSearchArgs{Filter: filter.catalogFilterInput}); err != nil {
+			return q, err
+		}
+		if bound := l.catalogIntent; bound != nil && bound.request.Seq == call.Step.Rev {
+			if bound.factFood != "" {
+				if filter.FoodID != "" && filter.FoodID != bound.factFood {
+					return q, rejectCatalog("entity_conflict")
+				}
+				filter.FoodID = bound.factFood
+			}
+			if err := bound.checkDeclaredScope(filter); err != nil {
+				return q, err
+			}
+			if err := l.checkDeclaredExclusions(ctx, digest, bound, filter); err != nil {
+				return q, err
+			}
+		}
+		if err := validateCatalogEffectiveScope(ctx, db, q, filter); err != nil {
+			return q, err
+		}
 	}
 	q.Scope.Filter, q.Scope.Version, q.Scope.Limit, q.Scope.Purpose = filter, next.Version, limit, args.Purpose
 	q.Cursor, q.Purpose, q.State, q.Source, q.Changes = args.Cursor, args.Purpose, next, source, args.Changes

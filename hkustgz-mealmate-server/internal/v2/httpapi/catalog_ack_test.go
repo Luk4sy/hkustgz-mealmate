@@ -66,7 +66,7 @@ func TestCatalogFinishReadsOriginalRunAfterCommitAckFailure(t *testing.T) {
 			f, observer, ack, release := setupAck(t, model, runs.WithCatalog(rt.Config{}, db, digest), trigger)
 			defer release()
 			f.start(t)
-			receive(t, model.requests).send(call("lookup", "search_dishes", `{"purpose":"recommend"}`))
+			receive(t, model.requests).send(call("lookup", "search_dishes", `{"purpose":"recommend","intent":{"kind":"recommend","source_input_seq":1,"clauses":[]}}`))
 			final := receive(t, model.requests)
 			observation := final.obs(t, "lookup")
 			final.send(call("commit", "finish", fmt.Sprintf(`{"kind":"recommend","refs":[{"obs_id":%q,

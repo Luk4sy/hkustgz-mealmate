@@ -73,12 +73,13 @@ func TestSlice3RemediationHardConditions(t *testing.T) {
 			[]remediationClause{{"include_ingredient", "肉", "hard", "必须有肉"}, {"include_ingredient", "蔬菜", "hard", "必须有肉和蔬菜"}}},
 		{"spicy_and_fried", "不辣，也不要油炸。", "盖饭", "taste_or_method_unverified", "口味",
 			[]remediationClause{{"exclude_taste", "辣", "hard", "不辣"}, {"exclude_method", "油炸", "hard", "不要油炸"}}},
-		{"no_noodles", "不要面食，最好有米饭。", "盖饭", "meal_type_unverified", "菜品",
+		{"no_noodles", "不要面食，最好有米饭。", "盖饭", "meal_type_unverified", "菜型",
 			[]remediationClause{{"exclude_meal_type", "面食", "hard", "不要面食"}, {"prefer_meal_type", "米饭", "soft", "最好有米饭"}}},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			f := newPreferenceFixture(t)
 			run := f.start(t, f.conversation(t), tc.id, tc.input)
+			run.rawCatalog = true
 			intent := remediationIntent{Kind: "recommend", Seq: 1, Clauses: tc.clauses}
 			first := run.tool("search_dishes", slice3Encode(t, remediationSearch(intent, nil)))
 			if first.Status != "not_executed" || first.Code != tc.code {
@@ -111,6 +112,7 @@ func TestSlice3RemediationHardConditions(t *testing.T) {
 func TestSlice3RemediationMissingIntent(t *testing.T) {
 	f := newPreferenceFixture(t)
 	run := f.start(t, f.conversation(t), "omitted", "想吃肉，但不要猪肉。")
+	run.rawCatalog = true
 	receipt := run.tool("search_dishes", `{"purpose":"recommend","filter":{"q":"鸡肉"}}`)
 	if receipt.Status == "ok" {
 		ref := slice3Dish("r1", "f4")
@@ -127,6 +129,7 @@ func TestSlice3RemediationHardConditionSurvivesClarification(t *testing.T) {
 	f := newPreferenceFixture(t)
 	conversation := f.conversation(t)
 	first := f.start(t, conversation, "ask-pork", "想吃肉，但不要猪肉。")
+	first.rawCatalog = true
 	intent := remediationIntent{Kind: "recommend", Seq: 1, Clauses: []remediationClause{
 		{"exclude_ingredient", "猪肉", "hard", "不要猪肉"},
 	}}
@@ -137,6 +140,7 @@ func TestSlice3RemediationHardConditionSurvivesClarification(t *testing.T) {
 	publishPreferenceQuestion(t, first, "ingredients_unverified", "zh-CN", "食材")
 
 	next := f.start(t, conversation, "continue-pork", "那继续找一份吧。")
+	next.rawCatalog = true
 	incomplete := remediationIntent{Kind: "recommend", Seq: 1}
 	got := next.tool("search_dishes", slice3Encode(t, remediationSearch(incomplete, map[string]string{"q": "鸡肉"})))
 	requireSlice3Receipt(t, "a continuation without a replacement authorization retains the unresolved constraint",
@@ -173,6 +177,7 @@ func TestSlice3RemediationBudget(t *testing.T) {
 					*tc.base, "测试正餐", "r1", slice3Dish("r1", "p1499"), 1499)
 			}
 			run := f.start(t, conversation, tc.id, tc.input)
+			run.rawCatalog = true
 			budget := &remediationBudget{Op: tc.op, Amount: tc.max, Quote: tc.input}
 			if tc.op == "raise" {
 				budget.Amount, budget.Delta, budget.Ceiling = nil, remediationFen(200), tc.max
@@ -188,6 +193,7 @@ func TestSlice3RemediationBudget(t *testing.T) {
 				remediationRequireNoEvidence(t, run)
 				publishPreferenceQuestion(t, run, tc.blockCode, "zh-CN", "预算")
 				verify := f.start(t, conversation, "check-old", "只查看已确认的原条件，预算不变。")
+				verify.rawCatalog = true
 				query := remediationSearch(remediationIntent{Kind: "recommend", Seq: 1,
 					Budget: &remediationBudget{Op: "keep", Quote: "预算不变"}}, nil)
 				kept := verify.tool("search_dishes", slice3Encode(t, query))
@@ -257,6 +263,7 @@ func TestSlice3RemediationLegacyBudgetOverride(t *testing.T) {
 	conversation := f.conversation(t)
 	seedPreferenceLunch(t, f, conversation, "base", "沙县午饭最多15元。", 1500, "测试正餐", "r1", slice3Dish("r1", "p1499"), 1499)
 	run := f.start(t, conversation, "numeric-override", preferenceRelativeBudget)
+	run.rawCatalog = true
 	got := run.tool("search_dishes", `{"purpose":"recommend","changes":[{"field":"max_price_fen","op":"set","value":1800,"source_input_seq":1}],"filter":{"q":"预算边界餐1800"}}`)
 	if got.Status == "ok" {
 		ref := slice3Dish("r1", "p1800")
@@ -290,6 +297,7 @@ func TestSlice3RemediationSoftPreferences(t *testing.T) {
 			seedPreferenceLunch(t, f, conversation, "base", "沙县午饭最多15元，限测试正餐。",
 				1500, "测试正餐", "r1", only, 1499)
 			run := f.start(t, conversation, tc.id, tc.input)
+			run.rawCatalog = true
 			intent := remediationIntent{Kind: "recommend", Seq: 1, Clauses: []remediationClause{tc.clause}}
 			bad := run.tool("search_dishes", slice3Encode(t, remediationSearch(intent, nil, tc.forbidden)))
 			requireSlice3Receipt(t, "a soft preference cannot authorize a persistent filter or exclusion",
@@ -318,6 +326,7 @@ func TestSlice3RemediationSoftPreferences(t *testing.T) {
 	t.Run("health_without_any_definition", func(t *testing.T) {
 		f := newPreferenceFixture(t)
 		run := f.start(t, f.conversation(t), "health", "想吃点健康的，有什么推荐？")
+		run.rawCatalog = true
 		intent := remediationIntent{Kind: "recommend", Seq: 1, Clauses: []remediationClause{
 			{"prefer_health", "健康", "soft", "想吃点健康的"},
 		}}
@@ -340,6 +349,7 @@ func TestSlice3RemediationRestaurantScope(t *testing.T) {
 		t.Run(tc.id, func(t *testing.T) {
 			f := newPreferenceFixture(t)
 			run := f.start(t, f.conversation(t), tc.id, "帮我找一份沙县小吃5分钱以内的正餐，只看有明确标价的菜。")
+			run.rawCatalog = true
 			bad := run.tool(tc.tool, tc.args)
 			if bad.Status == "empty" {
 				out := run.finish("no_results", "zh-CN", slice3FinishRef{ObservationID: bad.ID})
@@ -368,6 +378,7 @@ func TestSlice3RemediationRestaurantScope(t *testing.T) {
 	t.Run("known_wrong_restaurant_cannot_replace_the_requested_restaurant", func(t *testing.T) {
 		f := newPreferenceFixture(t)
 		run := f.start(t, f.conversation(t), "scope-mismatch", "沙县小吃15元以内推荐正餐。")
+		run.rawCatalog = true
 		intent := remediationIntent{Kind: "recommend", Seq: 1, Budget: &remediationBudget{
 			Op: "lte", Amount: remediationFen(1500), Quote: "15元以内",
 		}, Clauses: []remediationClause{{"restaurant", "r1", "hard", "沙县小吃"}}}
@@ -406,6 +417,7 @@ func TestSlice3RemediationLegacySoftPreferenceCannotEraseOnlyCandidate(t *testin
 	seedPreferenceLunch(t, f, conversation, "only", "沙县午饭最多15元，限测试正餐。",
 		1500, "测试正餐", "r1", only, 1499)
 	run := f.start(t, conversation, "light", "别改预算，最好清淡些，按刚才的来。")
+	run.rawCatalog = true
 	got := run.tool("search_dishes", `{"purpose":"recommend","changes":[{"field":"q","op":"set","value":"清淡","source_input_seq":1}]}`)
 	if got.Status == "empty" {
 		applied := requirePreferenceChanges(t, run, 1, "q")

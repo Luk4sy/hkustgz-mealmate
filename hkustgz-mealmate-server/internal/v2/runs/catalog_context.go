@@ -110,6 +110,7 @@ WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 3`, l.id, l.own
 	bound, err := json.Marshal(object{
 		"campus_time":          time.Now().In(shanghai).Format(time.RFC3339),
 		"confirmed_conditions": state.Conditions,
+		"pending_intent":       state.Pending,
 	})
 	if err != nil {
 		return nil, err

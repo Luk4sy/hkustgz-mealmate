@@ -14,10 +14,11 @@ import (
 )
 
 type catalogToolCall struct {
-	Step rt.Step
-	ID   string
-	Name string
-	Args json.RawMessage
+	Step          rt.Step
+	ID            string
+	Name          string
+	Args          json.RawMessage
+	RequireIntent bool
 }
 
 type catalogRejection string
@@ -101,6 +102,15 @@ func (l *live) executeCatalogTool(ctx context.Context, db *sql.DB, digest string
 }
 
 func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string, call catalogToolCall) (json.RawMessage, error) {
+	if call.RequireIntent && (call.Name == "search_dishes" || call.Name == "search_restaurants") {
+		fields := []string{"purpose", "filter", "changes", "cursor", "limit", "intent"}
+		if call.Name == "search_restaurants" {
+			fields = append(fields, "restaurant_ids")
+		}
+		if err := catalogExactObject(call.Args, fields...); err != nil {
+			return nil, err
+		}
+	}
 	argsSHA, err := catalogArgumentDigest(call.Args)
 	if err != nil {
 		return nil, err
@@ -141,6 +151,19 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 	if err != nil {
 		return nil, err
 	}
+	// A valid declaration belongs to the input, independent of whether a
+	// particular search has a usable scope, cursor or query parameters.
+	if call.RequireIntent && (call.Name == "search_dishes" || call.Name == "search_restaurants") {
+		var assessment struct {
+			Intent *catalogIntentRequest `json:"intent"`
+		}
+		if json.Unmarshal(call.Args, &assessment) != nil {
+			return nil, rejectCatalog("invalid_arguments")
+		}
+		if _, err := l.bindCatalogIntent(ctx, db, call, state, assessment.Intent); err != nil {
+			return nil, err
+		}
+	}
 	var cursorInput struct {
 		Cursor *string `json:"cursor"`
 	}
@@ -154,7 +177,7 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 			return nil, err
 		}
 	}
-	query, err := l.parseCatalogQuery(ctx, call, digest, state)
+	query, err := l.parseCatalogQuery(ctx, db, call, digest, state)
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +209,9 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 		return nil, rt.Fault("catalog_unavailable")
 	}
 
+	if query.PreferenceUnknown {
+		result.Warnings = addCatalogWarnings(result.Warnings, "preference_evidence_unknown")
+	}
 	payload, err := json.Marshal(result.Data)
 	if err != nil {
 		return nil, err
@@ -200,6 +226,9 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 	}
 	if err := l.persistCatalogObservation(ctx, call, digest, argsSHA, query, receipt, result.NextKey); err != nil {
 		return nil, err
+	}
+	if query.ApplyBudget {
+		l.catalogIntent.applied = true
 	}
 	return json.Marshal(receipt)
 }

@@ -167,7 +167,7 @@ func catalogFinishReceipt(runID string, rev int) (json.RawMessage, error) {
 }
 
 func (l *live) commitCatalogResult(ctx context.Context, step rt.Step, digest string, version int, proposalSHA string,
-	payload recommendationPayload) (json.RawMessage, error) {
+	payload recommendationPayload, pending *catalogStoredConditions) (json.RawMessage, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -196,6 +196,21 @@ WHERE r.id=? AND c.owner=?`, l.id, l.owner).
 			return rejectCatalog("observation_stale")
 		}
 
+		if pending != nil {
+			stateJSON, err := json.Marshal(pending)
+			if err != nil {
+				return err
+			}
+			// Existing SQLite rows require a positive physical version.
+			// Metadata is attached only to a successful terminal transaction
+			// and never adds a condition change audit.
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO v2_constraint_state(run_id,version,updated_input_seq,state_json) VALUES(?,?,?,?)
+ON CONFLICT(run_id) DO UPDATE SET state_json=excluded.state_json`,
+				l.id, max(1, version), step.Rev, string(stateJSON)); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO v2_recommendation_result(run_id,schema_version,catalog_sha256,input_rev,proposal_sha256,payload_json)
 VALUES(?,?,?,?,?,?)`, l.id, recommendationSchemaVersion, digest, step.Rev, proposalSHA, string(body)); err != nil {

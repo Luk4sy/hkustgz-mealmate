@@ -55,11 +55,31 @@ func (l *live) executeCatalogFinish(ctx context.Context, db *sql.DB, digest stri
 	if err != nil {
 		return nil, err
 	}
+	var intent *catalogBoundIntent
+	var pending *catalogStoredConditions
+	if call.RequireIntent {
+		intent, pending, err = l.guardCatalogFinish(ctx, state, call.Step.Rev, proposal)
+		if err != nil {
+			return nil, err
+		}
+	}
 	result, err := l.verifyCatalogProposal(ctx, db, digest, state, call.Step.Rev, proposal)
 	if err != nil {
 		return nil, err
 	}
-	return l.commitCatalogResult(ctx, call.Step, digest, state.Version, proposalSHA, result)
+	if call.RequireIntent {
+		if err := l.validateCatalogFinishIntent(ctx, call.Step.Rev, intent, proposal); err != nil {
+			return nil, err
+		}
+	}
+	if intent != nil && intent.soft && (proposal.Kind == "recommend" || proposal.Kind == "search") {
+		if proposal.Locale == "en" {
+			result.Text += " The Catalog cannot verify the requested preference yet."
+		} else {
+			result.Text += " 目录暂无法核实该偏好。"
+		}
+	}
+	return l.commitCatalogResult(ctx, call.Step, digest, state.Version, proposalSHA, result, pending)
 }
 
 func (l *live) finalCatalogObservation(ctx context.Context, id, digest string, version, rev int) (*catalogObservation, error) {

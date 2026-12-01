@@ -37,14 +37,21 @@ type catalogChange struct {
 type catalogConstraintState struct {
 	Conditions catalogConditions
 	Version    int
+	Pending    []catalogPendingClause
+}
+
+type catalogStoredConditions struct {
+	catalogConditions
+	Pending []catalogPendingClause `json:"pending_intent,omitempty"`
 }
 
 type catalogSearchArgs struct {
-	Purpose string             `json:"purpose"`
-	Filter  catalogFilterInput `json:"filter"`
-	Changes []catalogChange    `json:"changes"`
-	Cursor  *string            `json:"cursor"`
-	Limit   *int               `json:"limit"`
+	Purpose string                `json:"purpose"`
+	Filter  catalogFilterInput    `json:"filter"`
+	Changes []catalogChange       `json:"changes"`
+	Cursor  *string               `json:"cursor"`
+	Limit   *int                  `json:"limit"`
+	Intent  *catalogIntentRequest `json:"intent,omitempty"`
 }
 
 type catalogRestaurantSearchArgs struct {
@@ -72,7 +79,8 @@ func (l *live) catalogConstraints(ctx context.Context, digest string) (catalogCo
 	var data string
 	err := l.m.db.QueryRowContext(ctx, "SELECT version,state_json FROM v2_constraint_state WHERE run_id=?", l.id).
 		Scan(&state.Version, &data)
-	if errors.Is(err, sql.ErrNoRows) {
+	inherited := errors.Is(err, sql.ErrNoRows)
+	if inherited {
 		err = l.m.db.QueryRowContext(ctx, `
 SELECT s.state_json
 FROM v2_run current JOIN v2_conversation c ON c.id=current.conversation
@@ -81,13 +89,36 @@ JOIN v2_recommendation_result p ON p.run_id=prior.id AND p.catalog_sha256=?
 JOIN v2_constraint_state s ON s.run_id=prior.id
 WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, digest, l.id, l.owner).Scan(&data)
 		if errors.Is(err, sql.ErrNoRows) {
-			return state, nil
+			err, data = nil, "{}"
 		}
 	}
 	if err != nil {
 		return state, err
 	}
-	return state, json.Unmarshal([]byte(data), &state.Conditions)
+	var saved catalogStoredConditions
+	if err := json.Unmarshal([]byte(data), &saved); err != nil {
+		return state, err
+	}
+	state.Conditions, state.Pending = saved.catalogConditions, saved.Pending
+	if inherited {
+		// A Catalog update invalidates dataset-specific filters and evidence.
+		// Outstanding user constraints are independent of that snapshot.
+		var pending string
+		err := l.m.db.QueryRowContext(ctx, `
+SELECT COALESCE(json_extract(s.state_json, '$.pending_intent'), '[]')
+FROM v2_run current JOIN v2_conversation c ON c.id=current.conversation
+JOIN v2_run prior ON prior.conversation=c.id AND prior.rowid<current.rowid AND prior.status='completed'
+JOIN v2_recommendation_result p ON p.run_id=prior.id
+JOIN v2_constraint_state s ON s.run_id=prior.id
+WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, l.id, l.owner).Scan(&pending)
+		if err == nil {
+			err = json.Unmarshal([]byte(pending), &state.Pending)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return state, err
+		}
+	}
+	return state, nil
 }
 
 func (l *live) checkCatalogInput(ctx context.Context, rev, seq int) error {
@@ -215,7 +246,7 @@ func applyCatalogChange(state *catalogConditions, change catalogChange) error {
 }
 
 func (l *live) saveCatalogChanges(ctx context.Context, tx *sql.Tx, state catalogConstraintState, rev, source int, changes []catalogChange) error {
-	values, err := json.Marshal(state.Conditions)
+	values, err := json.Marshal(catalogStoredConditions{state.Conditions, state.Pending})
 	if err != nil {
 		return err
 	}

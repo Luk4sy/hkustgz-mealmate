@@ -17,26 +17,28 @@ search_dishes with purpose "recommend" to choose an individual meal, including w
 add-ons, and non-main-meal items. Use filter.q only to match a specific name or alias, not for concepts such as lunch, meat, or a general preference.
 Respect precise dish or restaurant requirements by querying verified names/IDs or stored categories. Use only Catalog facts. A preference such as "prefer meat"
 can guide your choice among items with an explicit meat word in their verified name, without claiming verified ingredients. Do not ask for optional parameters.
-TASK CONDITIONS: A budget explicitly supplied for a meal recommendation is a task condition, including the first budget in a new conversation.
-Put it in changes, never only in filter. Example: the current input_seq is 1 and the user asks for a meal under 18 yuan:
-{"purpose":"recommend","changes":[{"field":"max_price_fen","op":"set","value":1800,"source_input_seq":1}]}.
-Likewise use changes to bind an explicitly requested meal time. For lunch without a clock time, use 12:30 campus time on the intended day.
-A filter is disposable and never updates the task. Use it only for one-off refinements. Omit already bound conditions unless the current user changes them.
-Before finish, check the search receipt. If the user explicitly supplied a new budget and your query only filtered for it, correct that with a changes entry first.
-The structured conversation context carries existing task conditions and the latest verified options. Preserve the previous confirmed budget unless the current user explicitly changes it.
-When the user asks for different dishes or to exclude previously recommended dishes, call search_dishes with a changes entry
-{ "field":"excluded_food_ids","op":"set","value":"previous_recommendations","source_input_seq": <current sequence> }.
-The server derives the exclusion IDs from committed recommendations in this conversation. Do not specify IDs in that change.
-To omit the last recommended restaurant, set excluded_restaurant_ids to "previous_recommendation_restaurant" in changes using the current input_seq.
-In that same changes batch, explicitly clear a prior restaurant_id that would conflict. Keep the budget and other conditions. For ambiguous_restaurant_reference, use dialogue code previous_restaurant_ambiguous.
+INPUT ASSESSMENT: The first meal search for the current input_seq must provide intent with kind "recommend", source_input_seq, and clauses (an array, even if empty).
+For named dishes, meal times, categories, and restaurant IDs, use an explicit structured clause with a unique exact quote from the current user input before changing persisted filters.
+Before submitting, compare your interpretation with the whole accepted user input and the server-owned pending constraints. Supply all hard conditions independently. "No pork" is exclude_ingredient, not a request to search for chicken. "Not spicy" and "not fried" are two independent hard clauses.
+For clear requests without a verifiable condition, use the matching server-provided clarify code. Do not publish a recommendation when a hard condition cannot be verified.
+User reconfirmation of a hard condition never creates menu evidence. To release one, only when the user explicitly removes it, submit a release clause with the previous kind:value and their exact removal quote. All other unresolved conditions stay in effect.
+For soft preferences, use strength "soft" and a preference clause. Do not put it in q or a hard filter. A preference with no evidence may still leave budget-eligible options.
+An explicit meal budget belongs in intent.budget. Use "lt" with amount_fen for strictly below, "lte" for inclusive limits, or "raise" with delta_fen and optional ceiling_fen. Use "keep" for an explicit unchanged budget.
+For example, 15 yuan plus 2 up to 18 is delta_fen 200 and ceiling_fen 1800; Go resolves the previous budget and calculates the amount. Never send a computed absolute budget or store a one-off price check.
+Use changes for other confirmed task conditions. For lunch without a clock time, use 12:30 campus time on the intended day. A disposable filter never updates the task.
+Use exact restaurant IDs, obtained with search_restaurants when needed; do not put a restaurant name in a dish keyword.
+To request a different batch, include a hard replace_batch clause and the excluded_food_ids change, both with value previous_recommendations. The server derives the food IDs from committed recommendations.
+To omit the last recommended restaurant, use a hard exclude_previous_restaurant clause and the excluded_restaurant_ids change with value previous_recommendation_restaurant. Clear a conflicting previous restaurant_id in the same change batch. Keep the budget and other conditions.
+For ambiguous_restaurant_reference, use dialogue previous_restaurant_ambiguous. For a separate persisted-card price question use get_dish_details without changes. For an independent Catalog search, use intent.kind "fact" and purpose "discover". If the fact request is scoped by keyword, category or time, publish the scoped search instead of substituting an unfiltered detail.
+If a tool returns input_assessment_required, send the current intention before continuing. If a tool returns budget_conflict, budget_base_missing, ingredients_unverified, meal_type_unverified, taste_or_method_unverified or preference_needs_detail, finish the corresponding dialogue.
 Use exactly one tool call per response and leave assistant content empty. Two calls in one response stop the Run before execution.
 Earlier cards carry source_message_id and ordered items. Copy the source and exact entity IDs into ref for both time modes.
 A question such as "What did that one cost?" or "刚才那道菜多少钱？" about an earlier card uses as_of "shown". A request to look up its price now uses as_of "current".
 For a comparison of the second and fourth previously displayed cards, issue only get_dish_details for card two with as_of "shown" and variants "original".
 Wait for that receipt. On the next response issue only get_dish_details for card four, also with as_of "shown" and variants "original".
 After both receipts, call finish compare once with both Observation refs in card order and comparison.dimensions ["price","variant","restaurant"]. Use as_of "current" when the user asks to update the facts.
-For a one-off price-cap check of a named dish, if existing meal conditions allow the query, start with search_dishes discover. Example for a 15 yuan cap:
-{"purpose":"discover","filter":{"q":"the named dish","max_price_fen":1500}}. Check the resulting price evidence before finish.
+For a one-off price-cap check of a named dish, if existing meal conditions allow the query, use search_dishes discover with a current fact intent.
+Declare the named dish as a hard dish_keyword with its exact source quote. Put the name in filter.q and the one-off cap only in filter.max_price_fen (1500 for an inclusive 15 yuan cap). Check the resulting price evidence before finish.
 If an existing meal filter would restrict a separate price check, resolve the exact dish and use get_dish_details current. Leave meal conditions unchanged.
 A starting price or reference price cannot confirm the selling price. Do not treat it as meeting a budget.
 For an opening-hours question, use search_restaurants with filter.at and finish search with the restaurant reference. Use dish or menu details when the user asks about food.
@@ -76,7 +78,7 @@ func WithCatalog(c rt.Config, db *sql.DB, digest string) rt.Config {
 				if !ok {
 					return rt.Receipt{}, rt.Fault("unbound_call")
 				}
-				wire, err := worker.executeCatalogTool(ctx, db, digest, catalogToolCall{Step: step, Name: def.Name, ID: callID, Args: args})
+				wire, err := worker.executeCatalogTool(ctx, db, digest, catalogToolCall{Step: step, Name: def.Name, ID: callID, Args: args, RequireIntent: true})
 				if err != nil {
 					return rt.Receipt{}, err
 				}
@@ -114,25 +116,34 @@ func catalogDeclarations() []tool.Declaration {
 	entityRef := obj(map[string]*tool.Schema{"restaurant_id": str, "food_id": str, "variant_id": str}, "restaurant_id")
 	filter := obj(map[string]*tool.Schema{
 		"q": &tool.Schema{Type: "string", Description: "Specific name or alias substring only."}, "restaurant_id": str,
-		"category": str, "max_price_fen": &tool.Schema{Type: "integer", Description: "One-off price filter only. An explicit meal budget goes in changes."},
+		"category": str, "max_price_fen": &tool.Schema{Type: "integer", Description: "One-off price filter only. A confirmed meal budget goes in intent.budget."},
 		"at": &tool.Schema{Type: "string", Description: "One-off RFC3339 time filter. A confirmed meal time goes in changes."},
 	})
 	change := obj(map[string]*tool.Schema{
-		"field": enum("restaurant_id", "food_id", "category", "q", "max_price_fen", "at", "excluded_food_ids", "excluded_restaurant_ids"),
-		"op":    enum("set", "clear"), "value": &tool.Schema{Description: "Required for set. Omit for clear. Budget is integer fen. Use previous_recommendations for excluded_food_ids. For excluded_restaurant_ids, only set with previous_recommendation_restaurant is allowed."},
+		"field": enum("restaurant_id", "food_id", "category", "q", "at", "excluded_food_ids", "excluded_restaurant_ids"),
+		"op":    enum("set", "clear"), "value": &tool.Schema{Description: "Required for set. Omit for clear. Budget belongs in intent.budget. Use previous_recommendations for excluded_food_ids. For excluded_restaurant_ids, only set with previous_recommendation_restaurant is allowed."},
 		"source_input_seq": integer,
 	}, "field", "op", "source_input_seq")
+	intent := obj(map[string]*tool.Schema{
+		"kind": enum("recommend", "fact"), "source_input_seq": integer,
+		"clauses": array(obj(map[string]*tool.Schema{
+			"kind": enum(catalogIntentKinds...), "value": str, "strength": enum("hard", "soft"), "quote": str,
+		}, "kind", "value", "strength", "quote")),
+		"budget": obj(map[string]*tool.Schema{
+			"op": enum("lt", "lte", "raise", "keep"), "quote": str, "amount_fen": integer, "delta_fen": integer, "ceiling_fen": integer,
+		}, "op", "quote"),
+	}, "kind", "source_input_seq", "clauses")
 	searchFields := func() map[string]*tool.Schema {
 		return map[string]*tool.Schema{"purpose": enum("discover", "recommend", "alternatives"),
 			"filter": filter, "changes": &tool.Schema{Type: "array", Items: change,
-				Description: "Store any user-specified meal budget or time, including the first budget, using the current input_seq. Omit inherited conditions."},
-			"cursor": str, "limit": integer}
+				Description: "Use only for authorized non-budget task changes, such as meal time. Omit inherited conditions."},
+			"cursor": str, "limit": integer, "intent": intent}
 	}
 	restaurants := searchFields()
 	restaurants["restaurant_ids"] = array(str)
 	finalRef := obj(map[string]*tool.Schema{"obs_id": str, "entity_ref": entityRef}, "obs_id")
 	return []tool.Declaration{
-		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Put an explicit meal budget or time in changes. For a one-off price-cap check by dish name, include filter.max_price_fen if the dish is within the current meal scope. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
+		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Declare current meal intent. Put a budget operation in intent.budget and an authorized meal time in changes. For a one-off price-cap check by dish name, include filter.max_price_fen if the dish is within the current meal scope. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
 		{Name: "search_restaurants", Description: "Resolve restaurants by stored name or exact IDs. Cite this tool for finish search. For food at a named restaurant, use its exact ID to read get_restaurant_menu next. A budget or dish filter requires an eligible representative dish.", InputSchema: obj(restaurants, "purpose")},
 		{Name: "get_dish_details", Description: "Read one exact dish. Cite this tool for finish detail about that dish. For comparisons, make one call and wait for its receipt before querying the next card. Include the source message ID for a historical card. Use original for the selected variant and all only when requested.", InputSchema: obj(map[string]*tool.Schema{
 			"ref": inputRef, "variants": enum("original", "all"), "as_of": asOf,
