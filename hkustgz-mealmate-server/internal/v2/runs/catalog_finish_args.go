@@ -3,6 +3,7 @@ package runs
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"slices"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/catalog"
@@ -60,9 +61,6 @@ type catalogFinishDialogue struct {
 }
 
 func (dialogue *catalogFinishDialogue) UnmarshalJSON(raw []byte) error {
-	if dialogue.Seq != 0 {
-		return rejectCatalog("invalid_arguments")
-	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	start, err := dec.Token()
 	if err != nil || start != json.Delim('{') {
@@ -113,7 +111,49 @@ type catalogFinishArgs struct {
 	Dialogue     *catalogFinishDialogue `json:"dialogue,omitempty"`
 }
 
+// Inspect the original keys before struct decoding can fold their case or
+// replace an earlier field value.
+func validateCatalogFinishEnvelope(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	start, err := dec.Token()
+	if err != nil || start != json.Delim('{') {
+		return rejectCatalog("invalid_arguments")
+	}
+	seen := make(map[string]bool)
+	nullReferences := false
+	for dec.More() {
+		key, err := dec.Token()
+		name, ok := key.(string)
+		if err != nil || !ok || seen[name] {
+			return rejectCatalog("invalid_arguments")
+		}
+		switch name {
+		case "kind", "refs", "alternative_refs", "reason_codes", "comparison", "issue", "knowledge_obs", "locale", "dialogue":
+		default:
+			return rejectCatalog("invalid_arguments")
+		}
+		seen[name] = true
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return rejectCatalog("invalid_arguments")
+		}
+		if (name == "refs" || name == "alternative_refs") && bytes.Equal(value, []byte("null")) {
+			nullReferences = true
+		}
+	}
+	if end, err := dec.Token(); err != nil || end != json.Delim('}') {
+		return rejectCatalog("invalid_arguments")
+	}
+	if _, err := dec.Token(); err != io.EOF || (seen["dialogue"] && (seen["issue"] || nullReferences)) {
+		return rejectCatalog("invalid_arguments")
+	}
+	return nil
+}
+
 func parseCatalogFinish(raw []byte) (catalogFinishArgs, error) {
+	if err := validateCatalogFinishEnvelope(raw); err != nil {
+		return catalogFinishArgs{}, err
+	}
 	var wire struct {
 		catalogFinishArgs
 		Dialogue catalogFinishDialogue `json:"dialogue"`
