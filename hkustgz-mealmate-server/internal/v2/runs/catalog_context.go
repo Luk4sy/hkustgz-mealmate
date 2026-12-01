@@ -2,7 +2,10 @@ package runs
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"strings"
 	"time"
 
 	"trpc.group/trpc-go/trpc-agent-go/model"
@@ -33,6 +36,36 @@ ORDER BY 1`, l.id, l.owner, digest)
 		excluded = append(excluded, id)
 	}
 	return excluded, rows.Err()
+}
+
+func (l *live) previousCatalogRestaurant(ctx context.Context, digest string) (string, error) {
+	var version sql.NullInt64
+	var sourceDigest, payload sql.NullString
+	var messageID string
+	err := l.m.db.QueryRowContext(ctx, `
+SELECT p.schema_version,p.catalog_sha256,p.payload_json,prior.message_id`+priorCatalogRuns+`
+WHERE current.id=? AND c.owner=? AND p.catalog_sha256=? AND json_extract(p.payload_json,'$.kind')='recommend'
+ORDER BY prior.rowid DESC LIMIT 1`, l.id, l.owner, digest).Scan(&version, &sourceDigest, &payload, &messageID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", rejectCatalog("ambiguous_restaurant_reference")
+	}
+	if err != nil {
+		return "", err
+	}
+	result, err := decodeRecommendationResult(version, sourceDigest, payload)
+	if err != nil || messageID == "" || len(result.Items) == 0 {
+		return "", rejectCatalog("ambiguous_restaurant_reference")
+	}
+	id := result.Items[0].RestaurantID
+	if id == "" || strings.TrimSpace(id) != id {
+		return "", rejectCatalog("ambiguous_restaurant_reference")
+	}
+	for _, item := range result.Items[1:] {
+		if item.RestaurantID != id {
+			return "", rejectCatalog("ambiguous_restaurant_reference")
+		}
+	}
+	return id, nil
 }
 
 func (l *live) catalogConversationContext(ctx context.Context, digest string) ([]model.Message, error) {

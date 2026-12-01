@@ -37,6 +37,37 @@ type recommendationPayload struct {
 	Alternatives []recommendationItem `json:"alternatives"`
 }
 
+var catalogDialogueQuestions = map[string]struct{ zh, en string }{
+	"budget_base_missing": {
+		"你原先这顿的预算是多少？",
+		"What was your original budget for this meal?",
+	},
+	"budget_conflict": {
+		"你想采用新的预算上限，还是重新给一个上限？",
+		"Would you like to use the new budget cap or give me a different one?",
+	},
+	"previous_restaurant_ambiguous": {
+		"你想排除哪家餐厅？",
+		"Which restaurant would you like to exclude?",
+	},
+	"preference_needs_detail": {
+		"你更在意哪种口味，或想避开哪类菜？",
+		"What flavor do you prefer, or what kind of dish would you like to avoid?",
+	},
+	"ingredients_unverified": {
+		"目录里的食材信息不足。你愿意改按目录能核实的菜品类别查找吗？",
+		"The catalog does not have enough ingredient information. Would you like to search by a recorded dish category?",
+	},
+	"meal_type_unverified": {
+		"目录里的混合菜型无法逐项核实。你想按哪一类有明确记录的菜来找？",
+		"I cannot verify each dish in mixed catalog categories. Which clearly recorded type of dish should I look for?",
+	},
+	"taste_or_method_unverified": {
+		"目录里的口味和烹饪方式信息不足。你愿意改按目录能核实的条件查找吗？",
+		"The catalog does not have enough information about flavor and cooking methods. Would you like to search using a condition the catalog can verify?",
+	},
+}
+
 func dishRecommendationItem(v catalog.Variant, unmet []string) recommendationItem {
 	return recommendationItem{
 		Type: "dish", Reference: v.Reference, Name: v.FoodName, RestaurantName: v.RestaurantName,

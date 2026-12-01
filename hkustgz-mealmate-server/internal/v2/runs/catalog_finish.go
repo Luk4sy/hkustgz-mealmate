@@ -82,6 +82,17 @@ func (l *live) finalCatalogObservation(ctx context.Context, id, digest string, v
 func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest string, state catalogConstraintState, rev int,
 	proposal catalogFinishArgs) (recommendationPayload, error) {
 	result := recommendationPayload{Kind: proposal.Kind, Items: []recommendationItem{}, Alternatives: []recommendationItem{}}
+	if proposal.Dialogue != nil {
+		if err := l.checkCatalogInput(ctx, rev, proposal.Dialogue.Seq); err != nil {
+			return result, err
+		}
+		question := catalogDialogueQuestions[proposal.Dialogue.Code]
+		result.Text = question.zh
+		if proposal.Locale == "en" {
+			result.Text = question.en
+		}
+		return result, nil
+	}
 	var issueCode string
 	if proposal.Issue != nil {
 		issue := proposal.Issue
@@ -250,6 +261,10 @@ func verifyCatalogSelections(ctx context.Context, db catalog.Reader, kind string
 			return nil, rejectCatalog("invalid_observation")
 		}
 		seen[ref] = true
+		// Explicit detail requests may still report facts about an earlier card.
+		if (kind != "detail" || alternatives) && slices.Contains(hard.ExcludedRestaurantIDs, ref.RestaurantID) {
+			continue
+		}
 		effective := selected.Observation.Scope.Filter
 		if kind == "recommend" || kind == "compare" {
 			current, err := narrowCatalogFilter(hard, effective.catalogFilterInput)

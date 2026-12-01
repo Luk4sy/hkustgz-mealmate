@@ -22,8 +22,9 @@ type catalogFilterInput struct {
 
 type catalogConditions struct {
 	catalogFilterInput
-	FoodID          string   `json:"food_id,omitempty"`
-	ExcludedFoodIDs []string `json:"excluded_food_ids,omitempty"`
+	FoodID                string   `json:"food_id,omitempty"`
+	ExcludedFoodIDs       []string `json:"excluded_food_ids,omitempty"`
+	ExcludedRestaurantIDs []string `json:"excluded_restaurant_ids,omitempty"`
 }
 
 type catalogChange struct {
@@ -89,26 +90,36 @@ WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, digest, l.i
 	return state, json.Unmarshal([]byte(data), &state.Conditions)
 }
 
+func (l *live) checkCatalogInput(ctx context.Context, rev, seq int) error {
+	if seq < 1 || seq > rev {
+		return rejectCatalog("invalid_arguments")
+	}
+	var received bool
+	err := l.m.db.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM v2_input WHERE run_id=? AND seq=? AND state='response_received')`, l.id, seq).Scan(&received)
+	if err != nil {
+		return err
+	}
+	if !received {
+		return rejectCatalog("invalid_arguments")
+	}
+	return nil
+}
+
 func (l *live) stageCatalogChanges(ctx context.Context, state catalogConstraintState, rev int, digest string, changes []catalogChange) (catalogConstraintState, int, error) {
+	next := state
 	var latestSource int
 	fields := make(map[string]bool, len(changes))
 	for _, change := range changes {
-		if change.Seq < 1 || change.Seq > rev || fields[change.Field] {
+		if fields[change.Field] {
 			return state, 0, rejectCatalog("invalid_arguments")
 		}
 		fields[change.Field] = true
-		var stateCode string
-		err := l.m.db.QueryRowContext(ctx, "SELECT state FROM v2_input WHERE run_id=? AND seq=?", l.id, change.Seq).Scan(&stateCode)
-		if errors.Is(err, sql.ErrNoRows) {
-			return state, 0, rejectCatalog("invalid_arguments")
-		}
-		if err != nil {
+		if err := l.checkCatalogInput(ctx, rev, change.Seq); err != nil {
 			return state, 0, err
 		}
-		if stateCode != "response_received" {
-			return state, 0, rejectCatalog("invalid_arguments")
-		}
-		if change.Field == "excluded_food_ids" {
+		switch change.Field {
+		case "excluded_food_ids":
 			if change.Op != "set" || string(change.Value) != `"previous_recommendations"` {
 				return state, 0, rejectCatalog("invalid_arguments")
 			}
@@ -116,16 +127,33 @@ func (l *live) stageCatalogChanges(ctx context.Context, state catalogConstraintS
 			if err != nil {
 				return state, 0, err
 			}
-			state.Conditions.ExcludedFoodIDs = excluded
-		} else if err := applyCatalogChange(&state.Conditions, change); err != nil {
-			return state, 0, err
+			next.Conditions.ExcludedFoodIDs = excluded
+		case "excluded_restaurant_ids":
+			var source string
+			if change.Op != "set" || json.Unmarshal(change.Value, &source) != nil || source != "previous_recommendation_restaurant" {
+				return state, 0, rejectCatalog("invalid_arguments")
+			}
+			restaurant, err := l.previousCatalogRestaurant(ctx, digest)
+			if err != nil {
+				return state, 0, err
+			}
+			if excluded := next.Conditions.ExcludedRestaurantIDs; !slices.Contains(excluded, restaurant) {
+				next.Conditions.ExcludedRestaurantIDs = append(slices.Clone(excluded), restaurant)
+			}
+		default:
+			if err := applyCatalogChange(&next.Conditions, change); err != nil {
+				return state, 0, err
+			}
 		}
 		latestSource = max(latestSource, change.Seq)
 	}
 	if latestSource != 0 {
-		state.Version++
+		if slices.Contains(next.Conditions.ExcludedRestaurantIDs, next.Conditions.RestaurantID) {
+			return state, 0, rejectCatalog("invalid_arguments")
+		}
+		next.Version++
 	}
-	return state, latestSource, nil
+	return next, latestSource, nil
 }
 
 func applyCatalogChange(state *catalogConditions, change catalogChange) error {

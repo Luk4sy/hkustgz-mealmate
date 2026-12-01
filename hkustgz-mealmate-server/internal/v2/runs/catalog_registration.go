@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
+	"slices"
 
 	rt "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/runtime"
 	"trpc.group/trpc-go/trpc-agent-go/model"
@@ -25,6 +27,8 @@ The structured conversation context carries existing task conditions and the lat
 When the user asks for different dishes or to exclude previously recommended dishes, call search_dishes with a changes entry
 { "field":"excluded_food_ids","op":"set","value":"previous_recommendations","source_input_seq": <current sequence> }.
 The server derives the exclusion IDs from committed recommendations in this conversation. Do not specify IDs in that change.
+To omit the last recommended restaurant, set excluded_restaurant_ids to "previous_recommendation_restaurant" in changes using the current input_seq.
+In that same changes batch, explicitly clear a prior restaurant_id that would conflict. Keep the budget and other conditions. For ambiguous_restaurant_reference, use dialogue code previous_restaurant_ambiguous.
 Use exactly one tool call per response and leave assistant content empty. Two calls in one response stop the Run before execution.
 Earlier cards carry source_message_id and ordered items. Copy the source and exact entity IDs into ref for both time modes.
 A question such as "What did that one cost?" or "刚才那道菜多少钱？" about an earlier card uses as_of "shown". A request to look up its price now uses as_of "current".
@@ -43,6 +47,8 @@ Include alternative_refs only from a search with purpose "alternatives". Omit th
 Finish with exact references from the current Run's Observations. Do not supply text or prices. If a call is rejected, use its code to correct it. If finish returns a correction, fix the indicated field and reuse qualifying evidence already obtained.
 For an executed empty dish or restaurant search, finish no_results citing that observation. An empty restaurant menu supports detail for its exact restaurant.
 For insufficient_evidence, finish with only kind "clarify", locale, and issue {obs_id,code}. Use price_unknown, price_not_listed, or hours_unknown only when the observation has that warning.
+For an ambiguous request, missing budget baseline, conflicting budget instructions, or a hard food condition the Catalog cannot verify, finish with kind "clarify", locale, and dialogue {code,source_input_seq}.
+Use the current input_seq and the most specific approved dialogue code. Omit issue, refs and text for a dialogue question.
 For Chinese input use locale zh-CN and for English use en. Use finish chat for a greeting that needs no Catalog facts.`
 
 // WithCatalog installs the dining tools on the same Runner used by Calculator.
@@ -112,8 +118,8 @@ func catalogDeclarations() []tool.Declaration {
 		"at": &tool.Schema{Type: "string", Description: "One-off RFC3339 time filter. A confirmed meal time goes in changes."},
 	})
 	change := obj(map[string]*tool.Schema{
-		"field": enum("restaurant_id", "food_id", "category", "q", "max_price_fen", "at", "excluded_food_ids"),
-		"op":    enum("set", "clear"), "value": &tool.Schema{Description: "Required for set. Omit for clear. Budget is integer fen. excluded_food_ids expects previous_recommendations."},
+		"field": enum("restaurant_id", "food_id", "category", "q", "max_price_fen", "at", "excluded_food_ids", "excluded_restaurant_ids"),
+		"op":    enum("set", "clear"), "value": &tool.Schema{Description: "Required for set. Omit for clear. Budget is integer fen. Use previous_recommendations for excluded_food_ids. For excluded_restaurant_ids, only set with previous_recommendation_restaurant is allowed."},
 		"source_input_seq": integer,
 	}, "field", "op", "source_input_seq")
 	searchFields := func() map[string]*tool.Schema {
@@ -140,7 +146,10 @@ func catalogDeclarations() []tool.Declaration {
 			"refs": array(finalRef), "alternative_refs": array(finalRef), "reason_codes": array(enum(catalogFinishReasons...)),
 			"comparison": obj(map[string]*tool.Schema{"dimensions": array(enum(catalogComparisonDimensions...)), "preferred_ref": entityRef}, "dimensions"),
 			"issue":      obj(map[string]*tool.Schema{"obs_id": str, "code": enum("price_unknown", "price_not_listed", "hours_unknown")}, "obs_id", "code"),
-			"locale":     enum("zh-CN", "en"),
+			"dialogue": obj(map[string]*tool.Schema{
+				"code": enum(slices.Sorted(maps.Keys(catalogDialogueQuestions))...), "source_input_seq": integer,
+			}, "code", "source_input_seq"),
+			"locale": enum("zh-CN", "en"),
 		}, "kind", "locale")},
 	}
 }

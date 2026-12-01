@@ -61,7 +61,7 @@ func searchCatalogDishes(ctx context.Context, db *sql.DB, q catalogQuery) (catal
 	warnings := []string{}
 	matches := make([]catalogDishMatch, 0)
 	for _, dish := range dishes {
-		if slices.Contains(f.ExcludedFoodIDs, dish.FoodID) {
+		if slices.Contains(f.ExcludedRestaurantIDs, dish.RestaurantID) || slices.Contains(f.ExcludedFoodIDs, dish.FoodID) {
 			continue
 		}
 		match, relevant, err := assessCatalogDish(dish, filter)
@@ -165,7 +165,8 @@ func searchCatalogRestaurants(ctx context.Context, db *sql.DB, q catalogQuery) (
 	warnings := []string{}
 	matches := make([]catalogRestaurantMatch, 0)
 	for _, row := range rows {
-		if filter.RestaurantID != "" && row.ID != filter.RestaurantID ||
+		if slices.Contains(f.ExcludedRestaurantIDs, row.ID) ||
+			filter.RestaurantID != "" && row.ID != filter.RestaurantID ||
 			len(q.Scope.RestaurantIDs) > 0 && !slices.Contains(q.Scope.RestaurantIDs, row.ID) ||
 			!strings.Contains(strings.ToLower(row.Name), q.Scope.RestaurantQ) {
 			continue
@@ -247,7 +248,8 @@ func catalogEffectiveFilters(scope catalogScope) object {
 	f := scope.Filter
 	return object{"purpose": scope.Purpose, "constraint_version": scope.Version, "q": f.Q,
 		"restaurant_id": f.RestaurantID, "food_id": f.FoodID, "category": f.Category,
-		"max_price_fen": f.MaxPrice, "at": f.At, "excluded_food_ids": f.ExcludedFoodIDs}
+		"max_price_fen": f.MaxPrice, "at": f.At, "excluded_food_ids": f.ExcludedFoodIDs,
+		"excluded_restaurant_ids": f.ExcludedRestaurantIDs}
 }
 
 func catalogSearchStatus(count int, warnings []string) string {
