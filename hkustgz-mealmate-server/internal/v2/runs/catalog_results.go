@@ -48,6 +48,19 @@ func dishRecommendationItem(v catalog.Variant, unmet []string) recommendationIte
 func catalogOutcomeText(p catalogFinishArgs, result recommendationPayload, budget *int64, issue string, rejected int) string {
 	if p.Kind == "detail" && len(result.Items) == 1 {
 		item := result.Items[0]
+		if item.Type == "dish" && (item.PriceFen == nil || item.PriceBasis == nil || *item.PriceBasis != "listed") {
+			price := catalogFactPrice(item, p.Locale)
+			if p.Locale == "en" {
+				if price != "" {
+					return fmt.Sprintf("The Catalog lists %s. The actual selling price is unverified.", price)
+				}
+				return "The Catalog does not list a price for this variant."
+			}
+			if price != "" {
+				return fmt.Sprintf("目录收录的价格为 %s。无法确认实际售价。", price)
+			}
+			return "目录尚未收录这个规格的价格。"
+		}
 		if item.Type == "restaurant" && item.MenuCount != nil && *item.MenuCount == 0 {
 			if p.Locale == "en" {
 				return fmt.Sprintf("The Catalog has no menu items for %s yet.", item.Name)

@@ -192,6 +192,17 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 	} else {
 		result.Text = catalogOutcomeText(proposal, result, state.Conditions.MaxPrice, issueCode, rejected)
 	}
+	if slices.ContainsFunc(result.Items, func(item recommendationItem) bool {
+		return item.Type == "restaurant" && item.HoursState != nil && *item.HoursState != "unknown"
+	}) || slices.ContainsFunc(selected, func(selection catalogSelection) bool {
+		return selection.Observation.Tool == "get_restaurant_menu" && selection.Observation.Scope.Filter.At != ""
+	}) {
+		if proposal.Locale == "en" {
+			result.Text += " Opening status is based on the recorded schedule. The restaurant's live opening status is unverified."
+		} else {
+			result.Text += " 营业信息依据目录收录的营业时段。无法确认店家实时开门状态。"
+		}
+	}
 	return result, nil
 }
 

@@ -25,11 +25,21 @@ The structured conversation context carries existing task conditions and the lat
 When the user asks for different dishes or to exclude previously recommended dishes, call search_dishes with a changes entry
 { "field":"excluded_food_ids","op":"set","value":"previous_recommendations","source_input_seq": <current sequence> }.
 The server derives the exclusion IDs from committed recommendations in this conversation. Do not specify IDs in that change.
-When the user refers to an earlier card, resolve its position in that assistant message's items, and pass its exact IDs and source_message_id to get_dish_details.
-Use as_of "shown" for the price or specification displayed on the card and as_of "current" for current menu facts. For historical comparisons, get a detail observation for each card.
-Use exactly one tool call per response and leave assistant content empty. Finish with ordered references from current observations, never supply text or prices.
-If a tool is rejected, use its code to correct the call. For an executed empty dish or restaurant search, finish no_results citing that observation. An empty restaurant menu supports detail for its exact restaurant. For insufficient evidence,
-finish clarify with issue {obs_id,code} selecting price_unknown, price_not_listed, or hours_unknown from the observation warnings.
+Use exactly one tool call per response and leave assistant content empty. Two calls in one response stop the Run before execution.
+Earlier cards carry source_message_id and ordered items. Copy the source and exact entity IDs into ref for both time modes.
+A question such as "What did that one cost?" or "刚才那道菜多少钱？" about an earlier card uses as_of "shown". A request to look up its price now uses as_of "current".
+For a comparison of the second and fourth previously displayed cards, issue only get_dish_details for card two with as_of "shown" and variants "original".
+Wait for that receipt. On the next response issue only get_dish_details for card four, also with as_of "shown" and variants "original".
+After both receipts, call finish compare once with both Observation refs in card order and comparison.dimensions ["price","variant","restaurant"]. Use as_of "current" when the user asks to update the facts.
+For a one-off price-cap check of a named dish, if existing meal conditions allow the query, start with search_dishes discover. Example for a 15 yuan cap:
+{"purpose":"discover","filter":{"q":"the named dish","max_price_fen":1500}}. Check the resulting price evidence before finish.
+If an existing meal filter would restrict a separate price check, resolve the exact dish and use get_dish_details current. Leave meal conditions unchanged.
+A starting price or reference price cannot confirm the selling price. Do not treat it as meeting a budget.
+For an opening-hours question, use search_restaurants with filter.at and finish search with the restaurant reference. Use dish or menu details when the user asks about food.
+Recorded restaurant hours describe the Catalog schedule. They cannot confirm live opening or inventory.
+Finish with exact references from the current Run's Observations. Do not supply text or prices. If a tool is rejected, use its code to correct the call.
+For an executed empty dish or restaurant search, finish no_results citing that observation. An empty restaurant menu supports detail for its exact restaurant.
+For insufficient_evidence, finish with only kind "clarify", locale, and issue {obs_id,code}. Use price_unknown, price_not_listed, or hours_unknown only when the observation has that warning.
 For Chinese input use locale zh-CN and for English use en. Use finish chat for a greeting that needs no Catalog facts.`
 
 // WithCatalog installs the dining tools on the same Runner used by Calculator.
@@ -79,9 +89,18 @@ func catalogDeclarations() []tool.Declaration {
 	obj := func(fields map[string]*tool.Schema, required ...string) *tool.Schema {
 		return &tool.Schema{Type: "object", Properties: fields, Required: required, AdditionalProperties: false}
 	}
-	enum := func(values ...any) *tool.Schema { return &tool.Schema{Type: "string", Enum: values} }
+	enum := func(values ...string) *tool.Schema {
+		members := make([]any, 0, len(values))
+		for _, value := range values {
+			members = append(members, value)
+		}
+		return &tool.Schema{Type: "string", Enum: members}
+	}
+	asOf := enum("current", "shown")
+	asOf.Description = "Use shown when comparing previously displayed cards or when asking their price without asking for a fresh price. Use current for an explicit fresh-price request or a dish not yet displayed."
 	inputRef := obj(map[string]*tool.Schema{
-		"restaurant_id": str, "food_id": str, "variant_id": str, "source_message_id": str,
+		"restaurant_id": str, "food_id": str, "variant_id": str,
+		"source_message_id": {Type: "string", Description: "The exact assistant source message for an earlier card. Include it with either shown or current when referring to that card."},
 	}, "restaurant_id", "food_id")
 	entityRef := obj(map[string]*tool.Schema{"restaurant_id": str, "food_id": str, "variant_id": str}, "restaurant_id")
 	filter := obj(map[string]*tool.Schema{
@@ -104,10 +123,10 @@ func catalogDeclarations() []tool.Declaration {
 	restaurants["restaurant_ids"] = array(str)
 	finalRef := obj(map[string]*tool.Schema{"obs_id": str, "entity_ref": entityRef}, "obs_id")
 	return []tool.Declaration{
-		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Put explicit task budget/time in changes, e.g. 18 yuan is 1800 fen. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
+		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Put an explicit meal budget or time in changes. For a one-off price-cap check by dish name, include filter.max_price_fen if the dish is within the current meal scope. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
 		{Name: "search_restaurants", Description: "Find restaurants by stored name or exact IDs. A budget or dish filter requires an eligible representative dish.", InputSchema: obj(restaurants, "purpose")},
-		{Name: "get_dish_details", Description: "Read price and specification for one exact dish. Include the source message ID for a historical card. Use shown for displayed facts and current for the current menu. Use original for a selected variant and all when requested.", InputSchema: obj(map[string]*tool.Schema{
-			"ref": inputRef, "variants": enum("original", "all"), "as_of": enum("current", "shown"),
+		{Name: "get_dish_details", Description: "Read one exact dish. For comparisons, make one call and wait for its receipt before querying the next card. Include the source message ID for a historical card. Use original for the selected variant and all only when requested.", InputSchema: obj(map[string]*tool.Schema{
+			"ref": inputRef, "variants": enum("original", "all"), "as_of": asOf,
 		}, "ref")},
 		{Name: "get_restaurant_menu", Description: "List a restaurant's captured menu with all active variants per food. Default 20 foods, maximum 50. Use an exact restaurant ID or a verified restaurant observation reference.", InputSchema: obj(map[string]*tool.Schema{
 			"restaurant_id": str, "ref": obj(map[string]*tool.Schema{"restaurant_id": str, "obs_id": str}, "restaurant_id", "obs_id"),
@@ -115,8 +134,8 @@ func catalogDeclarations() []tool.Declaration {
 		})},
 		{Name: "finish", Description: "Submit the final answer as verified observations and exact entity references. No free text or prices. A correct commit ends this Run.", InputSchema: obj(map[string]*tool.Schema{
 			"kind": enum("recommend", "search", "compare", "detail", "clarify", "no_results", "chat"),
-			"refs": array(finalRef), "alternative_refs": array(finalRef), "reason_codes": array(str),
-			"comparison": obj(map[string]*tool.Schema{"dimensions": array(str), "preferred_ref": entityRef}, "dimensions"),
+			"refs": array(finalRef), "alternative_refs": array(finalRef), "reason_codes": array(enum(catalogFinishReasons...)),
+			"comparison": obj(map[string]*tool.Schema{"dimensions": array(enum(catalogComparisonDimensions...)), "preferred_ref": entityRef}, "dimensions"),
 			"issue":      obj(map[string]*tool.Schema{"obs_id": str, "code": enum("price_unknown", "price_not_listed", "hours_unknown")}, "obs_id", "code"),
 			"locale":     enum("zh-CN", "en"),
 		}, "kind", "locale")},

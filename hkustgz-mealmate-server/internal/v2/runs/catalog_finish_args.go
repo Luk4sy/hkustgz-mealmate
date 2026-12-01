@@ -3,6 +3,7 @@ package runs
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/catalog"
 )
@@ -50,6 +51,9 @@ func (issue *catalogFinishIssue) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+var catalogComparisonDimensions = []string{"price", "restaurant", "variant", "category", "hours"}
+var catalogFinishReasons = []string{"budget", "main_meal", "name", "restaurant", "category", "hours"}
+
 type catalogComparison struct {
 	Dimensions []string           `json:"dimensions"`
 	Preferred  *catalog.Reference `json:"preferred_ref"`
@@ -87,9 +91,7 @@ func parseCatalogFinish(raw []byte) (catalogFinishArgs, error) {
 			return p, rejectCatalog("invalid_arguments")
 		}
 		for _, dimension := range p.Compare.Dimensions {
-			switch dimension {
-			case "price", "restaurant", "variant", "category", "hours":
-			default:
+			if !slices.Contains(catalogComparisonDimensions, dimension) {
 				return p, rejectCatalog("invalid_arguments")
 			}
 		}
@@ -120,9 +122,7 @@ func parseCatalogFinish(raw []byte) (catalogFinishArgs, error) {
 		return p, rejectCatalog("invalid_arguments")
 	}
 	for _, reason := range p.Reasons {
-		switch reason {
-		case "budget", "main_meal", "name", "restaurant", "category", "hours":
-		default:
+		if !slices.Contains(catalogFinishReasons, reason) {
 			return p, rejectCatalog("invalid_arguments")
 		}
 	}
