@@ -240,6 +240,7 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 	if intent != nil {
 		if query.ApplyBudget {
 			intent.applied = true
+			intent.pendingBefore = withoutCatalogBudgetBlocker(intent.pendingBefore)
 		}
 		l.catalogIntent = intent
 		l.catalogUnresolved = nil

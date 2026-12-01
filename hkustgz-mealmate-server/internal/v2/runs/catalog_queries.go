@@ -204,6 +204,11 @@ func (l *live) searchCatalogQuery(ctx context.Context, db *sql.DB, call catalogT
 	if err != nil {
 		return q, err
 	}
+	if q.ApplyBudget {
+		// The new cap and resolution of the earlier budget blocker have
+		// the same commit boundary as the Observation.
+		next.Pending = withoutCatalogBudgetBlocker(next.Pending)
+	}
 	base := next.Conditions
 	if call.RequireIntent && q.Scope.IntentSHA == "" && call.Name == "search_restaurants" {
 		// A discovery used solely to resolve a name does not adopt a

@@ -223,3 +223,59 @@ WHERE s.run_id=? AND json_extract(p.value,'$.run_id')=?
 	remediationRequireNoEvidence(t, next)
 	publishPreferenceQuestion(t, next, "ingredients_unverified", "zh-CN", "食材")
 }
+
+func TestSlice3RemediationCommittedBudgetClearsOlderBlocker(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		append bool
+	}{
+		{"same_run", true},
+		{"prior_run", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPreferenceFixture(t)
+			conversation := f.conversation(t)
+			run := f.start(t, conversation, "missing-base", "预算提高两块。")
+			run.rawCatalog = true
+			intent := remediationIntent{Kind: "recommend", Seq: 1,
+				Budget: &remediationBudget{Op: "raise", Delta: remediationFen(200), Quote: "预算提高两块"}}
+			got := run.tool("search_dishes", slice3Encode(t, remediationSearch(intent, nil)))
+			requireSlice3Receipt(t, "relative budget needs a base", got, "not_executed", "budget_base_missing")
+
+			const explicit = "预算改为15元以内。"
+			if tc.append {
+				catalogIntegrationJSON(t, f.server, "POST", run.path()+"/inputs",
+					slice3Encode(t, map[string]string{"client_input_id": "new-cap", "text": explicit}), 202)
+				stale := run.tool("finish", `{"kind":"chat","locale":"zh-CN"}`)
+				requireSlice3Receipt(t, "the original revision cannot publish", stale, "not_executed", "input_changed")
+				intent.Seq = 2
+			} else {
+				publishPreferenceQuestion(t, run, "budget_base_missing", "zh-CN", "预算")
+				run = f.start(t, conversation, "new-cap", explicit)
+				run.rawCatalog = true
+			}
+
+			intent.Budget = &remediationBudget{Op: "lte", Amount: remediationFen(1500), Quote: "15元以内"}
+			got = run.tool("search_dishes", slice3Encode(t, remediationSearch(intent, nil)))
+			if got.Status != "ok" || got.ID == "" || got.InputRev != intent.Seq || got.Code != "" {
+				t.Fatalf("the replacement cap must commit with an Observation for input %d: %+v", intent.Seq, got)
+			}
+			saved := requirePreferenceChanges(t, run, 1, "max_price_fen")
+			initial := slice3Decode[preferenceSearchPage](t, got.Data)
+			requirePreferenceBudget(t, saved, initial.Items, 1500)
+			catalogIntegrationJSON(t, f.server, "POST", run.path()+"/cancel", "{}", 200)
+			catalogIntegrationRequest(t, f.server, "GET", run.path()+"/events", "", 200)
+			run.assertNoPublication()
+
+			next := f.start(t, conversation, "keep-cap", "按原来条件继续推荐。")
+			next.rawCatalog = true
+			intent = remediationIntent{Kind: "recommend", Seq: 1}
+			got = next.tool("search_dishes", slice3Encode(t, remediationSearch(intent, nil)))
+			requireSlice3Receipt(t, "the resolved blocker must not revive after cancellation", got, "ok", "")
+			page := slice3Decode[preferenceSearchPage](t, got.Data)
+			requirePreferenceBudget(t, page.Conditions, page.Items, 1500)
+			ref := slice3Dish("r1", "f2")
+			requireSlice3DishResult(t, next.finish("recommend", "zh-CN", slice3Select(got, ref)), "recommend", ref, 1000)
+		})
+	}
+}

@@ -234,7 +234,7 @@ func (l *live) stageCatalogIntent(ctx context.Context, db *sql.DB, state catalog
 		if req.Kind == "recommend" {
 			b.budgetReadback = req.Budget.Op == "keep" && state.Conditions.MaxPrice == nil
 			if !b.budgetReadback {
-				b.pending = slices.DeleteFunc(b.pending, func(c catalogPendingClause) bool { return c.Kind == "budget" })
+				b.pending = withoutCatalogBudgetBlocker(b.pending)
 			}
 			if code != "" {
 				budgetBlocked = true
@@ -317,6 +317,10 @@ type catalogIntentQuestion struct {
 	seq     int
 	code    string
 	pending []catalogPendingClause
+}
+
+func withoutCatalogBudgetBlocker(pending []catalogPendingClause) []catalogPendingClause {
+	return slices.DeleteFunc(slices.Clone(pending), func(c catalogPendingClause) bool { return c.Kind == "budget" })
 }
 
 func mergeCatalogPending(base, extra []catalogPendingClause) []catalogPendingClause {
