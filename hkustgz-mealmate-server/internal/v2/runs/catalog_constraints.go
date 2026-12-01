@@ -75,21 +75,30 @@ func (f catalogConditions) filter(recommend bool) catalog.Filter {
 }
 
 func (l *live) catalogConstraints(ctx context.Context, digest string) (catalogConstraintState, error) {
+	return l.readCatalogConstraints(ctx, l.m.db, digest)
+}
+
+func (l *live) readCatalogConstraints(ctx context.Context, reader catalog.Reader, digest string) (catalogConstraintState, error) {
 	var state catalogConstraintState
-	var data string
-	err := l.m.db.QueryRowContext(ctx, "SELECT version,state_json FROM v2_constraint_state WHERE run_id=?", l.id).
+	var data, priorDigest string
+	err := reader.QueryRowContext(ctx, "SELECT version,state_json FROM v2_constraint_state WHERE run_id=?", l.id).
 		Scan(&state.Version, &data)
 	inherited := errors.Is(err, sql.ErrNoRows)
 	if inherited {
-		err = l.m.db.QueryRowContext(ctx, `
-SELECT s.state_json
+		// Task changes commit with the executing Observation. Their lifetime
+		// is independent from the outcome of the prior Run.
+		err = reader.QueryRowContext(ctx, `
+SELECT s.state_json,
+       COALESCE(json_extract(s.state_json,'$.catalog_sha256'), p.catalog_sha256,
+         (SELECT o.catalog_sha256 FROM v2_catalog_observation o
+          WHERE o.run_id=prior.id AND o.constraint_version=s.version ORDER BY o.rowid DESC LIMIT 1), '')
 FROM v2_run current JOIN v2_conversation c ON c.id=current.conversation
-JOIN v2_run prior ON prior.conversation=c.id AND prior.rowid<current.rowid AND prior.status='completed'
-JOIN v2_recommendation_result p ON p.run_id=prior.id AND p.catalog_sha256=?
+JOIN v2_run prior ON prior.conversation=c.id AND prior.rowid<current.rowid AND prior.status<>'running'
 JOIN v2_constraint_state s ON s.run_id=prior.id
-WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, digest, l.id, l.owner).Scan(&data)
+LEFT JOIN v2_recommendation_result p ON p.run_id=prior.id
+WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, l.id, l.owner).Scan(&data, &priorDigest)
 		if errors.Is(err, sql.ErrNoRows) {
-			err, data = nil, "{}"
+			return state, nil
 		}
 	}
 	if err != nil {
@@ -99,25 +108,14 @@ WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, digest, l.i
 	if err := json.Unmarshal([]byte(data), &saved); err != nil {
 		return state, err
 	}
-	state.Conditions, state.Pending = saved.catalogConditions, saved.Pending
-	if inherited {
-		// A Catalog update invalidates dataset-specific filters and evidence.
-		// Outstanding user constraints are independent of that snapshot.
-		var pending string
-		err := l.m.db.QueryRowContext(ctx, `
-SELECT COALESCE(json_extract(s.state_json, '$.pending_intent'), '[]')
-FROM v2_run current JOIN v2_conversation c ON c.id=current.conversation
-JOIN v2_run prior ON prior.conversation=c.id AND prior.rowid<current.rowid AND prior.status='completed'
-JOIN v2_recommendation_result p ON p.run_id=prior.id
-JOIN v2_constraint_state s ON s.run_id=prior.id
-WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, l.id, l.owner).Scan(&pending)
-		if err == nil {
-			err = json.Unmarshal([]byte(pending), &state.Pending)
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return state, err
-		}
+	if inherited && priorDigest != digest {
+		// Exclusions were derived from items published against the prior
+		// Catalog. Current searches validate explicit restaurant and food
+		// restrictions against the current Catalog before returning evidence.
+		saved.ExcludedFoodIDs = nil
+		saved.ExcludedRestaurantIDs = nil
 	}
+	state.Conditions, state.Pending = saved.catalogConditions, saved.Pending
 	return state, nil
 }
 
@@ -274,6 +272,59 @@ ON CONFLICT(run_id) DO UPDATE SET version=excluded.version,updated_input_seq=exc
 	_, err = tx.ExecContext(ctx, "INSERT INTO v2_constraint_change_audit(run_id,version,input_rev,changes_json) VALUES(?,?,?,?)",
 		l.id, state.Version, rev, string(audit))
 	return err
+}
+
+// saveCatalogPending writes metadata inside the caller's guarded transaction.
+// A metadata-only row needs a positive physical version but no change audit.
+func (l *live) saveCatalogPending(ctx context.Context, tx *sql.Tx, digest string, version, seq int, state *catalogStoredConditions) error {
+	values, err := json.Marshal(struct {
+		*catalogStoredConditions
+		CatalogSHA256 string `json:"catalog_sha256,omitempty"`
+	}{state, digest})
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO v2_constraint_state(run_id,version,updated_input_seq,state_json) VALUES(?,?,?,?)
+ON CONFLICT(run_id) DO UPDATE SET state_json=excluded.state_json`,
+		l.id, max(1, version), seq, string(values))
+	return err
+}
+
+// saveTerminatedCatalogPending retains only already validated unresolved
+// additions. A failed or cancelled Run cannot commit a proposed release.
+func (l *live) saveTerminatedCatalogPending(ctx context.Context, tx *sql.Tx, digest string, additions []catalogPendingClause) error {
+	if len(additions) == 0 {
+		return nil
+	}
+	var rev int
+	if err := tx.QueryRowContext(ctx, `
+SELECT r.applied_rev FROM v2_run r JOIN v2_conversation c ON c.id=r.conversation
+WHERE r.id=? AND c.owner=? AND r.status IN ('failed','cancelled')`, l.id, l.owner).Scan(&rev); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	state, err := l.readCatalogConstraints(ctx, tx, digest)
+	if err != nil {
+		return err
+	}
+	pending := state.Pending
+	for _, addition := range additions {
+		if addition.RunID != l.id || addition.Seq < 1 || addition.Seq > rev {
+			return rejectCatalog("invalid_intent_source")
+		}
+		if !slices.ContainsFunc(pending, func(clause catalogPendingClause) bool {
+			return clause.Kind == addition.Kind && clause.Value == addition.Value
+		}) {
+			pending = append(pending, addition)
+		}
+	}
+	if len(pending) == len(state.Pending) {
+		return nil
+	}
+	return l.saveCatalogPending(ctx, tx, digest, state.Version, rev, &catalogStoredConditions{state.Conditions, pending})
 }
 
 func narrowCatalogFilter(state catalogConditions, filter catalogFilterInput) (catalogConditions, error) {

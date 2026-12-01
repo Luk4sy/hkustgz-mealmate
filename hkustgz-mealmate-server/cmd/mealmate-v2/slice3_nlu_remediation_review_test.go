@@ -130,18 +130,37 @@ UPDATE food_variants SET price_fen=2000 WHERE id='f7:base';`)
 		preferenceSet("excluded_food_ids", "previous_recommendations"))))
 	requireSlice3Receipt(t, "replacement proceeds after the failed first Run", got, "ok", "")
 	page := slice3Decode[preferenceSearchPage](t, got.Data)
-	if page.Conditions.Budget != nil || page.Conditions.RestaurantID != "" || len(page.Conditions.ExcludedFoods) != 0 ||
-		len(page.Conditions.ExcludedRestaurants) != 0 {
-		t.Fatalf("expected the missing inherited budget, restaurant, and exclusions: %s", got.Data)
+	requirePreferenceBudget(t, page.Conditions, page.Items, 1500)
+	saved = requirePreferenceChanges(t, next, 1, "excluded_food_ids")
+	if page.Conditions.RestaurantID != "r1" || saved.RestaurantID != "r1" ||
+		saved.Budget == nil || *saved.Budget != 1500 ||
+		len(page.Conditions.ExcludedFoods) != 0 || len(page.Conditions.ExcludedRestaurants) != 0 ||
+		page.Total != 2 || !slices.EqualFunc(page.Items,
+		[]catalog.Reference{slice3Dish("r1", "f2"), slice3Dish("r1", "f3")},
+		func(item preferenceCandidate, ref catalog.Reference) bool { return item.Ref == ref }) {
+		t.Fatalf("replacement lost the authorized task scope or excluded an unpublished dish: state=%+v page=%s", saved, got.Data)
 	}
-	if !slices.ContainsFunc(page.Items, func(item preferenceCandidate) bool {
-		return item.Ref == foreign && item.Price != nil && *item.Price == 2000
-	}) {
-		t.Fatalf("replacement did not expose the over-budget foreign dish: %s", got.Data)
+	bad := next.tool("finish", slice3Encode(t, map[string]any{
+		"kind": "recommend", "locale": "zh-CN", "refs": []slice3FinishRef{slice3Select(got, foreign)},
+	}))
+	requireSlice3Receipt(t, "replacement cannot publish a foreign and over-budget dish", bad, "not_executed", "invalid_observation")
+	next.assertNoPublication()
+	ref := slice3Dish("r1", "f2")
+	requireSlice3DishResult(t, next.finish("recommend", "zh-CN", slice3Select(got, ref)), "recommend", ref, 1000)
+
+	third := f.start(t, conversation, "published-replacement", "再换一批。")
+	third.rawCatalog = true
+	another := third.tool("search_dishes", slice3Encode(t, remediationSearch(replace, nil,
+		preferenceSet("excluded_food_ids", "previous_recommendations"))))
+	requireSlice3Receipt(t, "replacement excludes the successfully published dish", another, "ok", "")
+	page = slice3Decode[preferenceSearchPage](t, another.Data)
+	requirePreferenceBudget(t, page.Conditions, page.Items, 1500)
+	ref = slice3Dish("r1", "f3")
+	if page.Conditions.RestaurantID != "r1" || !slices.Equal(page.Conditions.ExcludedFoods, []string{"f2"}) ||
+		page.Total != 1 || len(page.Items) != 1 || page.Items[0].Ref != ref {
+		t.Fatalf("only the published replacement should be excluded: %s", another.Data)
 	}
-	published := next.finish("recommend", "zh-CN", slice3Select(got, foreign))
-	requireSlice3DishResult(t, published, "recommend", foreign, 2000)
-	t.Log("first Run failed after persisting the r1/1500-fen search scope without publication; replacement had no inherited scope or exclusions and published r2/f7 at 2000 fen")
+	requireSlice3DishResult(t, third.finish("recommend", "zh-CN", slice3Select(another, ref)), "recommend", ref, 1200)
 }
 
 func TestSlice3RemediationReviewRestaurantDiscoveryFinish(t *testing.T) {

@@ -197,17 +197,7 @@ WHERE r.id=? AND c.owner=?`, l.id, l.owner).
 		}
 
 		if pending != nil {
-			stateJSON, err := json.Marshal(pending)
-			if err != nil {
-				return err
-			}
-			// Existing SQLite rows require a positive physical version.
-			// Metadata is attached only to a successful terminal transaction
-			// and never adds a condition change audit.
-			if _, err := tx.ExecContext(ctx, `
-INSERT INTO v2_constraint_state(run_id,version,updated_input_seq,state_json) VALUES(?,?,?,?)
-ON CONFLICT(run_id) DO UPDATE SET state_json=excluded.state_json`,
-				l.id, max(1, version), step.Rev, string(stateJSON)); err != nil {
+			if err := l.saveCatalogPending(ctx, tx, "", version, step.Rev, pending); err != nil {
 				return err
 			}
 		}
