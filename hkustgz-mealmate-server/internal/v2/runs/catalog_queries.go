@@ -71,7 +71,7 @@ func catalogLimit(limit *int, defaultSize, maximum int) (int, error) {
 	return *limit, nil
 }
 
-func (l *live) parseCatalogQuery(ctx context.Context, db *sql.DB, call catalogToolCall, digest string, state catalogConstraintState) (catalogQuery, error) {
+func (l *live) parseCatalogQuery(ctx context.Context, db *sql.DB, call catalogToolCall, digest string, state catalogConstraintState, intent *catalogBoundIntent) (catalogQuery, error) {
 	q := catalogQuery{Name: call.Name, Scope: catalogScope{Version: state.Version}}
 	switch call.Name {
 	case "search_dishes":
@@ -79,7 +79,7 @@ func (l *live) parseCatalogQuery(ctx context.Context, db *sql.DB, call catalogTo
 		if err := decodeCatalogObject(call.Args, &args); err != nil {
 			return q, err
 		}
-		return l.searchCatalogQuery(ctx, db, call, digest, q, state, args)
+		return l.searchCatalogQuery(ctx, db, call, digest, q, state, args, intent)
 
 	case "search_restaurants":
 		var args catalogRestaurantSearchArgs
@@ -93,7 +93,7 @@ func (l *live) parseCatalogQuery(ctx context.Context, db *sql.DB, call catalogTo
 		q.Scope.RestaurantIDs = ids
 		q.Scope.RestaurantQ = strings.ToLower(strings.TrimSpace(args.Filter.Q))
 		args.Filter.Q = ""
-		return l.searchCatalogQuery(ctx, db, call, digest, q, state, args.catalogSearchArgs)
+		return l.searchCatalogQuery(ctx, db, call, digest, q, state, args.catalogSearchArgs, intent)
 
 	case "get_restaurant_menu":
 		var args catalogMenuArgs
@@ -180,7 +180,7 @@ func (l *live) parseCatalogQuery(ctx context.Context, db *sql.DB, call catalogTo
 }
 
 func (l *live) searchCatalogQuery(ctx context.Context, db *sql.DB, call catalogToolCall, digest string, q catalogQuery, state catalogConstraintState,
-	args catalogSearchArgs) (catalogQuery, error) {
+	args catalogSearchArgs, intent *catalogBoundIntent) (catalogQuery, error) {
 	switch args.Purpose {
 	case "discover", "recommend", "alternatives":
 	default:
@@ -195,7 +195,7 @@ func (l *live) searchCatalogQuery(ctx context.Context, db *sql.DB, call catalogT
 	}
 	if call.RequireIntent {
 		var err error
-		args, err = l.prepareCatalogSearch(ctx, db, call, &q, state, args)
+		args, err = l.prepareCatalogSearch(ctx, db, call, &q, state, args, intent)
 		if err != nil {
 			return q, err
 		}
@@ -218,7 +218,7 @@ func (l *live) searchCatalogQuery(ctx context.Context, db *sql.DB, call catalogT
 		if err := validateCatalogSearchScope(ctx, db, &q, catalogSearchArgs{Filter: filter.catalogFilterInput}); err != nil {
 			return q, err
 		}
-		if bound := l.catalogIntent; bound != nil && bound.request.Seq == call.Step.Rev {
+		if bound := intent; bound != nil && bound.request.Seq == call.Step.Rev {
 			if bound.factFood != "" {
 				if filter.FoodID != "" && filter.FoodID != bound.factFood {
 					return q, rejectCatalog("entity_conflict")

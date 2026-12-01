@@ -101,7 +101,7 @@ func (l *live) executeCatalogTool(ctx context.Context, db *sql.DB, digest string
 	return body, err
 }
 
-func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string, call catalogToolCall) (json.RawMessage, error) {
+func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string, call catalogToolCall) (_ json.RawMessage, err error) {
 	if call.RequireIntent && (call.Name == "search_dishes" || call.Name == "search_restaurants") {
 		fields := []string{"purpose", "filter", "changes", "cursor", "limit", "intent"}
 		if call.Name == "search_restaurants" {
@@ -151,8 +151,9 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 	if err != nil {
 		return nil, err
 	}
-	// A valid declaration belongs to the input, independent of whether a
-	// particular search has a usable scope, cursor or query parameters.
+	// A declaration can inform this read before it commits. Only a durable
+	// Observation establishes an immutable binding for the input revision.
+	var intent *catalogBoundIntent
 	if call.RequireIntent && (call.Name == "search_dishes" || call.Name == "search_restaurants") {
 		var assessment struct {
 			Intent *catalogIntentRequest `json:"intent"`
@@ -160,9 +161,15 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 		if json.Unmarshal(call.Args, &assessment) != nil {
 			return nil, rejectCatalog("invalid_arguments")
 		}
-		if _, err := l.bindCatalogIntent(ctx, db, call, state, assessment.Intent); err != nil {
+		intent, err = l.prepareCatalogIntent(ctx, db, call, state, assessment.Intent)
+		if err != nil {
 			return nil, err
 		}
+		defer func() {
+			if err != nil {
+				l.noteRejectedCatalogIntent(intent, err)
+			}
+		}()
 	}
 	var cursorInput struct {
 		Cursor *string `json:"cursor"`
@@ -177,7 +184,7 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 			return nil, err
 		}
 	}
-	query, err := l.parseCatalogQuery(ctx, db, call, digest, state)
+	query, err := l.parseCatalogQuery(ctx, db, call, digest, state, intent)
 	if err != nil {
 		return nil, err
 	}
@@ -227,8 +234,13 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 	if err := l.persistCatalogObservation(ctx, call, digest, argsSHA, query, receipt, result.NextKey); err != nil {
 		return nil, err
 	}
-	if query.ApplyBudget {
-		l.catalogIntent.applied = true
+	if intent != nil {
+		if query.ApplyBudget {
+			intent.applied = true
+		}
+		l.catalogIntent = intent
+		l.catalogUnresolved = nil
+		l.catalogQuestion = nil
 	}
 	return json.Marshal(receipt)
 }

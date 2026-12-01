@@ -183,7 +183,7 @@ func (b *catalogBoundIntent) blocker() string {
 	return b.preference
 }
 
-func (l *live) bindCatalogIntent(ctx context.Context, db *sql.DB, call catalogToolCall, state catalogConstraintState, req *catalogIntentRequest) (*catalogBoundIntent, error) {
+func (l *live) prepareCatalogIntent(ctx context.Context, db *sql.DB, call catalogToolCall, state catalogConstraintState, req *catalogIntentRequest) (*catalogBoundIntent, error) {
 	previous := l.catalogIntent
 	if req == nil {
 		if previous != nil && previous.request.Seq == call.Step.Rev {
@@ -212,11 +212,11 @@ func (l *live) bindCatalogIntent(ctx context.Context, db *sql.DB, call catalogTo
 	if err != nil {
 		return nil, err
 	}
-	return l.stageCatalogIntent(ctx, db, state, previous, *req, sha, text)
+	return l.stageCatalogIntent(ctx, db, state, *req, sha, text)
 }
 
-func (l *live) stageCatalogIntent(ctx context.Context, db *sql.DB, state catalogConstraintState, previous *catalogBoundIntent, req catalogIntentRequest, sha, text string) (*catalogBoundIntent, error) {
-	pending := catalogPendingForRev(state.Pending, previous, req.Seq)
+func (l *live) stageCatalogIntent(ctx context.Context, db *sql.DB, state catalogConstraintState, req catalogIntentRequest, sha, text string) (*catalogBoundIntent, error) {
+	pending := l.catalogPending(state.Pending, req.Seq)
 	b := &catalogBoundIntent{request: req, sha: sha, pending: slices.Clone(pending), pendingBefore: pending}
 	var budgetBlocked bool
 	if req.Budget != nil {
@@ -307,8 +307,48 @@ func (l *live) stageCatalogIntent(ctx context.Context, db *sql.DB, state catalog
 	if b.preference != "" && b.hasExecutableScope(state.Conditions) {
 		b.preference = ""
 	}
-	l.catalogIntent = b
 	return b, nil
+}
+
+// Rejected searches cannot establish query evidence or commit an Intent.
+// Keep independently verified hard clauses and clarification diagnostics
+// separate from the binding used to authorize searches and publication.
+type catalogIntentQuestion struct {
+	seq     int
+	code    string
+	pending []catalogPendingClause
+}
+
+func mergeCatalogPending(base, extra []catalogPendingClause) []catalogPendingClause {
+	for _, c := range extra {
+		if !slices.ContainsFunc(base, func(p catalogPendingClause) bool { return p.Kind == c.Kind && p.Value == c.Value }) {
+			base = append(base, c)
+		}
+	}
+	return base
+}
+
+func (l *live) catalogPending(inherited []catalogPendingClause, rev int) []catalogPendingClause {
+	return mergeCatalogPending(slices.Clone(catalogPendingForRev(inherited, l.catalogIntent, rev)), l.catalogUnresolved)
+}
+
+func (l *live) noteRejectedCatalogIntent(intent *catalogBoundIntent, err error) {
+	if intent == nil || intent == l.catalogIntent {
+		return
+	}
+	blocked := intent.blocker()
+	needsClarification := blocked != "" && err == rejectCatalog(blocked)
+	priorClauses := len(l.catalogUnresolved)
+	for _, clause := range intent.pending {
+		if clause.RunID == l.id && clause.Seq == intent.request.Seq && (clause.Kind != "budget" || needsClarification) {
+			l.catalogUnresolved = mergeCatalogPending(l.catalogUnresolved, []catalogPendingClause{clause})
+		}
+	}
+	if needsClarification {
+		l.catalogQuestion = &catalogIntentQuestion{intent.request.Seq, blocked, intent.pending}
+	} else if len(l.catalogUnresolved) != priorClauses {
+		l.catalogQuestion = nil
+	}
 }
 
 func catalogIntentQuote(text, quote string) bool {

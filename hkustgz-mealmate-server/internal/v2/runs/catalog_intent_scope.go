@@ -26,7 +26,7 @@ func validateCatalogRestaurant(ctx context.Context, db *sql.DB, id string) error
 // query/settlement fixture tests still exercise the lower-level contract.
 func (l *live) catalogFactScope(call catalogToolCall, state catalogConstraintState, historical bool, restaurantID, foodID string) (string, error) {
 	b := l.catalogIntent
-	pending := catalogPendingForRev(state.Pending, b, call.Step.Rev)
+	pending := l.catalogPending(state.Pending, call.Step.Rev)
 	for _, clause := range pending {
 		if clause.RunID == l.id {
 			return "", rejectCatalog(clause.Code)
@@ -59,13 +59,20 @@ func (b *catalogBoundIntent) hasLocalPending(runID string) bool {
 		})
 }
 
-func (l *live) prepareCatalogSearch(ctx context.Context, db *sql.DB, call catalogToolCall, q *catalogQuery, state catalogConstraintState, args catalogSearchArgs) (catalogSearchArgs, error) {
+func (l *live) prepareCatalogSearch(ctx context.Context, db *sql.DB, call catalogToolCall, q *catalogQuery, state catalogConstraintState, args catalogSearchArgs, b *catalogBoundIntent) (catalogSearchArgs, error) {
 	if err := validateCatalogSearchScope(ctx, db, q, args); err != nil {
 		return args, err
 	}
-	b := l.catalogIntent
+	for _, change := range args.Changes {
+		if change.Field == "excluded_food_ids" || change.Field == "excluded_restaurant_ids" {
+			var value string
+			if change.Op != "set" || json.Unmarshal(change.Value, &value) != nil {
+				return args, rejectCatalog("invalid_arguments")
+			}
+		}
+	}
 	if b == nil || b.request.Seq != call.Step.Rev {
-		if pending := catalogPendingForRev(state.Pending, b, call.Step.Rev); len(pending) != 0 {
+		if pending := l.catalogPending(state.Pending, call.Step.Rev); len(pending) != 0 {
 			return args, rejectCatalog(pending[0].Code)
 		}
 		if call.Name == "search_restaurants" && args.Purpose == "discover" && len(args.Changes) == 0 {
@@ -95,12 +102,6 @@ func (l *live) prepareCatalogSearch(ctx context.Context, db *sql.DB, call catalo
 		}
 	}
 	for _, change := range args.Changes {
-		if change.Field == "excluded_food_ids" || change.Field == "excluded_restaurant_ids" {
-			var value string
-			if change.Op != "set" || json.Unmarshal(change.Value, &value) != nil {
-				return args, rejectCatalog("invalid_arguments")
-			}
-		}
 		if change.Field == "restaurant_id" && b.restaurant != "" {
 			var value string
 			if change.Op != "set" || json.Unmarshal(change.Value, &value) != nil || strings.TrimSpace(value) != b.restaurant {
@@ -243,13 +244,19 @@ SELECT EXISTS(SELECT 1 FROM restaurant WHERE active=1 AND name=? COLLATE NOCASE)
 
 func (l *live) guardCatalogFinish(ctx context.Context, state catalogConstraintState, rev int, proposal catalogFinishArgs) (*catalogBoundIntent, *catalogStoredConditions, error) {
 	b := l.catalogIntent
-	pending := catalogPendingForRev(state.Pending, b, rev)
+	pending := l.catalogPending(state.Pending, rev)
 	active := b != nil && b.request.Seq == rev
 	var block string
 	if len(pending) != 0 {
 		block = pending[0].Code
 	} else if active {
 		block = b.preference
+	}
+	if question := l.catalogQuestion; question != nil && question.seq == rev && !active {
+		block = question.code
+		if proposal.Dialogue != nil && proposal.Dialogue.Code == question.code {
+			pending = question.pending
+		}
 	}
 	if proposal.Dialogue != nil {
 		if block != "" && (proposal.Dialogue.Code != block || proposal.Dialogue.Seq != rev) {

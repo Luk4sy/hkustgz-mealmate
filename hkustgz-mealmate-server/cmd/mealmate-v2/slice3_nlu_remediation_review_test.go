@@ -20,41 +20,63 @@ func TestSlice3RemediationReviewEarlyIntentBinding(t *testing.T) {
 		Budget:  &remediationBudget{Op: "lte", Amount: remediationFen(1500), Quote: "15元以内"},
 	}
 	args := slice3Encode(t, remediationSearch(correct, nil))
-
 	f := newPreferenceFixture(t)
-	t.Run("same_run", func(t *testing.T) {
-		run := f.start(t, f.conversation(t), "invalid-cursor", input)
-		run.rawCatalog = true
-		first := run.tool("search_dishes", `{"purpose":"recommend","cursor":"not-issued",
-			"intent":{"kind":"fact","source_input_seq":1,"clauses":[]}}`)
-		requireSlice3Receipt(t, "whole query fails cursor validation", first, "not_executed", "invalid_cursor")
-		remediationRequireNoEvidence(t, run)
+	for _, tc := range []struct {
+		name, firstArgs, code string
+	}{
+		{"invalid_cursor", `{"purpose":"recommend","cursor":"not-issued","intent":{"kind":"fact","source_input_seq":1,"clauses":[]}}`, "invalid_cursor"},
+		{"invalid_arguments", `{"purpose":"recommend","limit":99,"intent":{"kind":"fact","source_input_seq":1,"clauses":[]}}`, "invalid_arguments"},
+		{"invalid_intent_source", `{"purpose":"recommend","intent":{"kind":"fact","source_input_seq":2,"clauses":[]}}`, "invalid_intent_source"},
+		{"condition_not_authorized", `{"purpose":"recommend","intent":{"kind":"fact","source_input_seq":1,"clauses":[]}}`, "condition_not_authorized"},
+		{"entity_conflict", `{"purpose":"recommend","filter":{"restaurant_id":"r2"},"intent":{
+			"kind":"recommend","source_input_seq":1,"clauses":[{"kind":"restaurant","value":"r1","strength":"hard","quote":"沙县小吃"}]}}`, "entity_conflict"},
+		{"same_parameters_fresh_run", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := f.start(t, f.conversation(t), tc.name, input)
+			run.rawCatalog = true
+			if tc.firstArgs != "" {
+				first := run.tool("search_dishes", tc.firstArgs)
+				requireSlice3Receipt(t, "first tool rejection", first, "not_executed", tc.code)
+				remediationRequireNoEvidence(t, run)
+			}
 
-		second := run.tool("search_dishes", args)
-		requireSlice3Receipt(t, "valid corrected declaration in the same input", second, "not_executed", "intent_conflict")
-		remediationRequireNoEvidence(t, run)
+			callID := run.send("search_dishes", args)
+			run.next = nextCatalogRequest(t, f.provider)
+			got := slice3Decode[slice3Receipt](t, []byte(slice3Encode(t, run.next.toolReceipt(t, callID))))
+			requireSlice3Receipt(t, "corrected declaration in the same input", got, "ok", "")
+			page := slice3Decode[preferenceSearchPage](t, got.Data)
+			requirePreferenceBudget(t, page.Conditions, page.Items, 1500)
+			if page.Conditions.RestaurantID != "r1" || len(page.Items) == 0 {
+				t.Fatalf("corrected query lost the requested restaurant or candidates: %s", got.Data)
+			}
+			for _, candidate := range page.Items {
+				if candidate.Ref.RestaurantID != "r1" {
+					t.Fatalf("corrected query returned a candidate from another restaurant: %+v", candidate)
+				}
+			}
+			state := requirePreferenceChanges(t, run, 1, "max_price_fen", "restaurant_id")
+			if state.RestaurantID != "r1" || state.Budget == nil || *state.Budget != 1500 {
+				t.Fatalf("corrected constraints were not persisted: %+v", state)
+			}
 
-		var models, invocations int
-		err := f.service.runtimeDB.QueryRowContext(t.Context(), `
-SELECT count(*),count(DISTINCT invocation_id) FROM v2_model WHERE run_id=?`, run.id).Scan(&models, &invocations)
-		if err != nil || models != 3 || invocations != 1 {
-			t.Fatalf("the original and corrected calls should share one SDK invocation: models=%d invocations=%d err=%v", models, invocations, err)
-		}
-		t.Log("invalid_cursor without an Observation, then intent_conflict on corrected arguments in the same input and SDK invocation")
-	})
-	t.Run("same_parameters_fresh_run", func(t *testing.T) {
-		run := f.start(t, f.conversation(t), "valid-query", input)
-		run.rawCatalog = true
-		got := run.tool("search_dishes", args)
-		requireSlice3Receipt(t, "identical corrected arguments on a fresh Run", got, "ok", "")
-		page := slice3Decode[preferenceSearchPage](t, got.Data)
-		requirePreferenceBudget(t, page.Conditions, page.Items, 1500)
-		if page.Conditions.RestaurantID != "r1" {
-			t.Fatalf("restaurant not retained by control: %+v", page.Conditions)
-		}
-		ref := slice3Dish("r1", "f2")
-		requireSlice3DishResult(t, run.finish("recommend", "zh-CN", slice3Select(got, ref)), "recommend", ref, 1000)
-	})
+			replaySlice3IntentObservation(t, run, callID, args, got)
+
+			// A successfully observed declaration stays bound even when a later
+			// proposal tries to replace it. Finalizing the original Observation
+			// also checks its persisted Intent SHA and the single SDK invocation.
+			conflict := run.tool("search_restaurants", `{"purpose":"discover","intent":{"kind":"fact","source_input_seq":1,"clauses":[]}}`)
+			requireSlice3Receipt(t, "accepted Intent cannot be replaced", conflict, "not_executed", "intent_conflict")
+			requirePreferenceChanges(t, run, 1, "max_price_fen", "restaurant_id")
+			var observations int
+			if err := f.service.runtimeDB.QueryRowContext(t.Context(),
+				"SELECT count(*) FROM v2_catalog_observation WHERE run_id=?", run.id).Scan(&observations); err != nil || observations != 1 {
+				t.Fatalf("rejected proposals must leave exactly one corrected Observation: count=%d err=%v", observations, err)
+			}
+			ref := slice3Dish("r1", "f2")
+			requireSlice3DishResult(t, run.finish("recommend", "zh-CN", slice3Select(got, ref)), "recommend", ref, 1000)
+		})
+	}
 }
 
 func TestSlice3RemediationReviewReplacementAfterFailedFirstRun(t *testing.T) {
