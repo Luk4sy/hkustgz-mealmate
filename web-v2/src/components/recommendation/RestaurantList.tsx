@@ -12,6 +12,7 @@ export function RestaurantRow({ item, rank }: { item: RestaurantRecommendation; 
   const r = item.restaurant
   const titleId = useId()
   const { adapter } = useAgent()
+  const scheduled = adapter.mode === 'http'
   return (
     <li className="restaurant-row" aria-labelledby={titleId}>
       <span className="restaurant-rank" aria-hidden="true">{rank}</span>
@@ -19,13 +20,13 @@ export function RestaurantRow({ item, rank }: { item: RestaurantRecommendation; 
         <header className="restaurant-head">
           <h3 id={titleId} className="restaurant-name">{adapter.mode === 'demo' ? <a href={href({ name: 'restaurant', id: r.id })}>{r.name}</a> : r.name}</h3>
           <DemoBadge show={r.demo} />
-          <OpeningBadge status={r.openingStatus} hours={r.hours} />
+          <OpeningBadge status={r.openingStatus} hours={r.hours} scheduled={scheduled} />
         </header>
         <p className="restaurant-meta">
           <Icon name="pin" size={13} />
           <span className={r.area ? '' : 'is-unknown'}>{r.area ?? r.address ?? t('card.areaUnknown')}</span>
           {r.categories.length ? <><span className="dot" aria-hidden="true">·</span><span>{r.categories.join(' / ')}</span></> : null}
-          {!r.hours ? <><span className="dot" aria-hidden="true">·</span><span className="is-unknown">{t('restaurant.hoursUnknown')}</span></> : null}
+          {!r.hours && !scheduled ? <><span className="dot" aria-hidden="true">·</span><span className="is-unknown">{t('restaurant.hoursUnknown')}</span></> : null}
         </p>
         {item.reason ? <p className="restaurant-reason">{item.reason}</p> : null}
         <div className="restaurant-highlights">

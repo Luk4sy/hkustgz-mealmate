@@ -1,6 +1,7 @@
 import type { OpeningStatus } from '../../contracts/domain.ts'
 import { useI18n } from '../../i18n/I18n.tsx'
 import type { Translate } from '../../i18n/I18n.tsx'
+import type { MessageKey } from '../../i18n/messages.ts'
 import { Icon } from './Icon.tsx'
 
 /** Two-decimal yuan. `null` is unknown and is never shown as zero. */
@@ -20,12 +21,19 @@ export function DemoBadge({ show = true }: { show?: boolean }): React.JSX.Elemen
   return <span className="demo-badge" title={t('demo.bannerDetail')}>{t('demo.badge')}</span>
 }
 
-export function OpeningBadge({ status, hours }: { status: OpeningStatus; hours?: string | null }): React.JSX.Element {
+export function OpeningBadge({ status, hours, scheduled = false }: {
+  status: OpeningStatus
+  hours?: string | null
+  scheduled?: boolean
+}): React.JSX.Element {
   const { t } = useI18n()
+  const label: MessageKey = scheduled && status !== 'unknown'
+    ? (status === 'open' ? 'restaurant.scheduledOpen' : 'restaurant.scheduledClosed')
+    : `restaurant.${status}`
   return (
     <span className={`status status-${status}`}>
       <span className="status-dot" aria-hidden="true" />
-      {t(`restaurant.${status}`)}
+      {t(label)}
       {hours && status !== 'unknown' ? <span className="status-hours">{hours}</span> : null}
     </span>
   )
