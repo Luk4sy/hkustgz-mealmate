@@ -4,13 +4,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/catalog"
+	"trpc.group/trpc-go/trpc-agent-go/model"
 )
 
-// These probes document the current behavior of the review baseline. A pass
-// means the specified symptom was observed through HTTP, SDK, and SQLite.
+// These regressions exercise the three review findings through HTTP, SDK, and SQLite.
 func TestSlice3RemediationReviewEarlyIntentBinding(t *testing.T) {
 	const input = "请推荐沙县小吃15元以内的正餐。"
 	correct := remediationIntent{
@@ -164,51 +165,115 @@ UPDATE food_variants SET price_fen=2000 WHERE id='f7:base';`)
 }
 
 func TestSlice3RemediationReviewRestaurantDiscoveryFinish(t *testing.T) {
-	f := newSlice3Fixture(t)
-	run := f.start(t, f.conversation(t), "restaurants", "学校目前有什么餐厅？")
-	run.rawCatalog = true
-	unbound := run.tool("search_restaurants", `{"purpose":"discover","limit":5}`)
-	requireSlice3Receipt(t, "ordinary restaurant exploration executes without intent", unbound, "ok", "")
+	const question = "学校目前有什么餐厅？"
+
+	t.Run("publish_first_fact_search", func(t *testing.T) {
+		f := newSlice3Fixture(t)
+		run := f.start(t, f.conversation(t), "restaurant-list", question)
+		run.rawCatalog = true
+
+		// The controlled provider follows the example from the actual SDK system
+		// message. Hard-coding a fact call here would also pass on the old prompt.
+		var args string
+		for _, msg := range run.next.Request.Messages {
+			if msg.Role != model.RoleSystem {
+				continue
+			}
+			_, afterQuestion, found := strings.Cut(msg.Content, question)
+			if !found {
+				continue
+			}
+			for line := range strings.SplitSeq(afterQuestion, "\n") {
+				call, ok := strings.CutPrefix(line, "search_restaurants(")
+				if wire, complete := strings.CutSuffix(call, ")"); ok && complete {
+					args = wire
+					break
+				}
+			}
+			if args != "" {
+				break
+			}
+		}
+		if args == "" {
+			t.Fatal("the SDK instruction lacks a complete first-call example for an ordinary restaurant list")
+		}
+		search, available := run.next.Request.Tools["search_restaurants"]
+		if !available {
+			t.Fatal("the SDK request does not advertise search_restaurants")
+		}
+		decl := search.Declaration()
+		intent := decl.InputSchema.Properties["intent"]
+		if !strings.Contains(decl.Description, "finish search") ||
+			!strings.Contains(decl.Description, "internal entity resolution") ||
+			intent == nil || !strings.Contains(intent.Description, "kind=fact") ||
+			slices.Contains(decl.InputSchema.Required, "intent") {
+			t.Fatalf("the SDK tool does not distinguish public fact search from internal entity resolution: %+v", decl)
+		}
+
+		found := run.tool("search_restaurants", args)
+		requireSlice3Receipt(t, "first user-facing restaurant discovery", found, "ok", "")
+		refs := reviewRestaurantSearchRefs(t, found)
+		requireReviewRestaurantResult(t, run.finish("search", "zh-CN", refs...), refs)
+
+		var count, bound int
+		err := f.service.runtimeDB.QueryRowContext(t.Context(), `
+SELECT count(*), count(CASE WHEN length(json_extract(scope_json, '$.intent_sha256'))=64 THEN 1 END)
+FROM v2_catalog_observation WHERE run_id=? AND tool='search_restaurants'`, run.id).Scan(&count, &bound)
+		if err != nil || count != 1 || bound != 1 || run.calls != 2 {
+			t.Fatalf("expected a single bound query and a finish: observations=%d bound=%d calls=%d err=%v",
+				count, bound, run.calls, err)
+		}
+	})
+
+	t.Run("internal_discovery_cannot_publish", func(t *testing.T) {
+		f := newSlice3Fixture(t)
+		run := f.start(t, f.conversation(t), "internal-discovery", question)
+		run.rawCatalog = true
+		unbound := run.tool("search_restaurants", `{"purpose":"discover","limit":5}`)
+		requireSlice3Receipt(t, "internal restaurant resolution", unbound, "ok", "")
+		refs := reviewRestaurantSearchRefs(t, unbound)
+		proposal := slice3Encode(t, map[string]any{"kind": "search", "locale": "zh-CN", "refs": refs})
+		bad := run.tool("finish", proposal)
+		requireSlice3Receipt(t, "finish cannot publish internal discovery", bad, "not_executed", "input_assessment_required")
+		run.assertNoPublication()
+
+		bound := run.tool("search_restaurants", `{"purpose":"discover","limit":5,
+			"intent":{"kind":"fact","source_input_seq":1,"clauses":[]}}`)
+		requireSlice3Receipt(t, "query with a fact intent", bound, "ok", "")
+		if unbound.ID == bound.ID || !reflect.DeepEqual(unbound.Data, bound.Data) {
+			t.Fatalf("the repeated query should preserve facts in a separate Observation: before=%s after=%s", unbound.Data, bound.Data)
+		}
+		old := run.tool("finish", proposal)
+		requireSlice3Receipt(t, "old evidence cannot be upgraded after a declaration", old, "not_executed", "invalid_observation")
+		run.assertNoPublication()
+
+		factRefs := reviewRestaurantSearchRefs(t, bound)
+		requireReviewRestaurantResult(t, run.finish("search", "zh-CN", factRefs...), factRefs)
+	})
+}
+
+func reviewRestaurantSearchRefs(t *testing.T, receipt slice3Receipt) []slice3FinishRef {
+	t.Helper()
 	list := slice3Decode[struct {
 		Total int `json:"total"`
 		Items []struct {
 			RestaurantID string `json:"restaurant_id"`
 		} `json:"items"`
-	}](t, unbound.Data)
+	}](t, receipt.Data)
 	if list.Total != 3 || len(list.Items) != 3 {
-		t.Fatalf("expected all three visible restaurants: %s", unbound.Data)
+		t.Fatalf("expected all three visible restaurants: %s", receipt.Data)
 	}
-
 	refs := make([]slice3FinishRef, 0, len(list.Items))
 	for _, item := range list.Items {
-		refs = append(refs, slice3Select(unbound, catalog.Reference{RestaurantID: item.RestaurantID}))
+		refs = append(refs, slice3Select(receipt, catalog.Reference{RestaurantID: item.RestaurantID}))
 	}
-	proposal := slice3Encode(t, map[string]any{"kind": "search", "locale": "zh-CN", "refs": refs})
-	bad := run.tool("finish", proposal)
-	requireSlice3Receipt(t, "finish cannot publish the otherwise successful discovery", bad, "not_executed", "input_assessment_required")
-	run.assertNoPublication()
+	return refs
+}
 
-	bound := run.tool("search_restaurants", `{"purpose":"discover","limit":5,
-		"intent":{"kind":"fact","source_input_seq":1,"clauses":[]}}`)
-	requireSlice3Receipt(t, "repeat the lookup with a fact intent", bound, "ok", "")
-	if unbound.ID == bound.ID || !reflect.DeepEqual(unbound.Data, bound.Data) {
-		t.Fatalf("the repeated query should preserve facts in a separate Observation: before=%s after=%s", unbound.Data, bound.Data)
+func requireReviewRestaurantResult(t *testing.T, result slice3Published, refs []slice3FinishRef) {
+	t.Helper()
+	if result.Kind != "search" || !slices.EqualFunc(result.Items, refs,
+		func(item slice3Item, ref slice3FinishRef) bool { return item.Reference == *ref.Entity }) {
+		t.Fatalf("the final search did not publish all three observed restaurants: %+v", result)
 	}
-	old := run.tool("finish", proposal)
-	requireSlice3Receipt(t, "old evidence cannot be reused after a declaration", old, "not_executed", "invalid_observation")
-	run.assertNoPublication()
-
-	for i := range refs {
-		refs[i].ObservationID = bound.ID
-	}
-	result := run.finish("search", "zh-CN", refs...)
-	if result.Kind != "search" || len(result.Items) != len(list.Items) {
-		t.Fatalf("the reissued search did not publish all three restaurants: %+v", result)
-	}
-	for i, item := range result.Items {
-		if item.RestaurantID != list.Items[i].RestaurantID {
-			t.Fatalf("restaurant %d is %q, want %q", i, item.RestaurantID, list.Items[i].RestaurantID)
-		}
-	}
-	t.Log("discovery returned three restaurants; only a second query with a bound fact intent could publish the identical facts")
 }

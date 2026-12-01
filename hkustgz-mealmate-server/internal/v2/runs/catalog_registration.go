@@ -27,6 +27,10 @@ An explicit meal budget belongs in intent.budget. Use "lt" with amount_fen for s
 For example, 15 yuan plus 2 up to 18 is delta_fen 200 and ceiling_fen 1800; Go resolves the previous budget and calculates the amount. Never send a computed absolute budget or store a one-off price check.
 Use changes for other confirmed task conditions. For lunch without a clock time, use 12:30 campus time on the intended day. A disposable filter never updates the task.
 Use exact restaurant IDs, obtained with search_restaurants when needed; do not put a restaurant name in a dish keyword.
+For an independent restaurant list, include the current fact intent in the first search_restaurants call. Use purpose "discover" and leave meal conditions unchanged.
+For "学校目前有什么餐厅？" with current input_seq 1 and no requested filters, call:
+search_restaurants({"purpose":"discover","intent":{"kind":"fact","source_input_seq":1,"clauses":[]}})
+Use the returned Observation in finish search. Without a bound intent, discovery is for internal entity resolution only and cannot supply evidence for finish search or no_results.
 To request a different batch, include a hard replace_batch clause and the excluded_food_ids change, both with value previous_recommendations. The server derives the food IDs from committed recommendations.
 To omit the last recommended restaurant, use a hard exclude_previous_restaurant clause and the excluded_restaurant_ids change with value previous_recommendation_restaurant. Clear a conflicting previous restaurant_id in the same change batch. Keep the budget and other conditions.
 For ambiguous_restaurant_reference, use dialogue previous_restaurant_ambiguous. For a separate persisted-card price question use get_dish_details without changes. For an independent Catalog search, use intent.kind "fact" and purpose "discover". If the fact request is scoped by keyword, category or time, publish the scoped search instead of substituting an unfiltered detail.
@@ -41,7 +45,7 @@ For a one-off price-cap check of a named dish, if existing meal conditions allow
 Declare the named dish as a hard dish_keyword with its exact source quote. Put the name in filter.q and the one-off cap only in filter.max_price_fen (1500 for an inclusive 15 yuan cap). Check the resulting price evidence before finish.
 If an existing meal filter would restrict a separate price check, resolve the exact dish and use get_dish_details current. Leave meal conditions unchanged.
 A starting price or reference price cannot confirm the selling price. Do not treat it as meeting a budget.
-For an opening-hours question, use search_restaurants with filter.at and finish search with the restaurant reference. Use dish or menu details when the user asks about food.
+For an opening-hours question, use search_restaurants with a current fact intent and filter.at, then finish search with the restaurant reference. Use dish or menu details when the user asks about food.
 Recorded restaurant hours describe the Catalog schedule. They cannot confirm live opening or inventory.
 When asked what there is to eat at a named restaurant, resolve its identity with search_restaurants, then use get_restaurant_menu for that restaurant. For the menu answer use finish detail with the menu observation and exact restaurant or dishes from it.
 Use finish search only with search_dishes or search_restaurants observations. Use finish detail only with get_dish_details or get_restaurant_menu observations.
@@ -141,10 +145,13 @@ func catalogDeclarations() []tool.Declaration {
 	}
 	restaurants := searchFields()
 	restaurants["restaurant_ids"] = array(str)
+	restaurantIntent := *intent
+	restaurantIntent.Description = "For a user-facing discovery, send kind=fact, the current source_input_seq, and clauses (use [] for an unconstrained list) on the first call. Internal entity resolution may omit intent."
+	restaurants["intent"] = &restaurantIntent
 	finalRef := obj(map[string]*tool.Schema{"obs_id": str, "entity_ref": entityRef}, "obs_id")
 	return []tool.Declaration{
 		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Declare current meal intent. Put a budget operation in intent.budget and an authorized meal time in changes. For a one-off price-cap check by dish name, include filter.max_price_fen if the dish is within the current meal scope. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
-		{Name: "search_restaurants", Description: "Resolve restaurants by stored name or exact IDs. Cite this tool for finish search. For food at a named restaurant, use its exact ID to read get_restaurant_menu next. A budget or dish filter requires an eligible representative dish.", InputSchema: obj(restaurants, "purpose")},
+		{Name: "search_restaurants", Description: "Find restaurants by stored name or exact IDs. For a user-facing list or hours search, start with purpose discover and intent.kind=fact. Cite that Observation in finish search. Discovery without intent is for internal entity resolution. For food at a named restaurant, use its exact ID to read get_restaurant_menu next. A budget or dish filter requires an eligible representative dish.", InputSchema: obj(restaurants, "purpose")},
 		{Name: "get_dish_details", Description: "Read one exact dish. Cite this tool for finish detail about that dish. For comparisons, make one call and wait for its receipt before querying the next card. Include the source message ID for a historical card. Use original for the selected variant and all only when requested.", InputSchema: obj(map[string]*tool.Schema{
 			"ref": inputRef, "variants": enum("original", "all"), "as_of": asOf,
 		}, "ref")},
