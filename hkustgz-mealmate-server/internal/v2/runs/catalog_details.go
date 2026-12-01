@@ -22,8 +22,16 @@ func catalogIdentityError(err error) error {
 }
 
 func readCatalogDish(ctx context.Context, db *sql.DB, q catalogQuery) (catalogQueryResult, error) {
+	if q.Scope.DetailAsOf == "shown" {
+		return readShownCatalogDish(q), nil
+	}
 	var result catalogQueryResult
 	ref := q.Scope.Detail
+	if q.Scope.DetailSourceID != "" && q.Scope.DetailMode == "all" {
+		// The original card already proved the variant's ownership. Read all
+		// currently visible variants of its dish, even if that variant is gone.
+		ref.VariantID = ""
+	}
 	food, err := catalog.ReadFood(ctx, db, ref.FoodID)
 	if err != nil {
 		return result, catalogIdentityError(err)
@@ -72,6 +80,28 @@ func readCatalogDish(ctx context.Context, db *sql.DB, q catalogQuery) (catalogQu
 		"ref": ref, "name": food.Name, "category": nullCatalogString(food.Category), "image_url": nullCatalogString(food.Image),
 		"description": nil, "variants": output, "source_refs": sources,
 	}}, nil
+}
+
+func readShownCatalogDish(q catalogQuery) catalogQueryResult {
+	item := q.Shown[0].Item
+	variants := make([]object, 0, len(q.Shown))
+	for _, card := range q.Shown {
+		v := card.Item
+		if v.VariantID == q.Scope.Detail.VariantID {
+			item = v
+		}
+		variants = append(variants, object{"variant_id": v.VariantID, "label": v.VariantLabel,
+			"price_fen": v.PriceFen, "price_basis": v.PriceBasis, "active": nil})
+	}
+	var restaurantName *string
+	if item.RestaurantName != "" {
+		restaurantName = &item.RestaurantName
+	}
+	return catalogQueryResult{Status: "ok", Warnings: []string{"description_not_available"}, Data: object{
+		"ref": q.Scope.Detail, "name": item.Name, "restaurant_name": restaurantName, "address": item.Address,
+		"category": item.Category, "image_url": item.ImageURL, "description": nil, "variants": variants,
+		"as_of": "shown", "source_refs": []object{{"source_message_id": q.Scope.DetailSourceID}},
+	}}
 }
 
 type catalogMenuGroup struct {

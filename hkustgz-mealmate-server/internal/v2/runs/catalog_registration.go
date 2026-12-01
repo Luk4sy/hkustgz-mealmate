@@ -25,6 +25,8 @@ The structured conversation context carries existing task conditions and the lat
 When the user asks for different dishes or to exclude previously recommended dishes, call search_dishes with a changes entry
 { "field":"excluded_food_ids","op":"set","value":"previous_recommendations","source_input_seq": <current sequence> }.
 The server derives the exclusion IDs from committed recommendations in this conversation. Do not specify IDs in that change.
+When the user refers to an earlier card, resolve its position in that assistant message's items, and pass its exact IDs and source_message_id to get_dish_details.
+Use as_of "shown" for the price or specification displayed on the card and as_of "current" for current menu facts. For historical comparisons, get a detail observation for each card.
 Use exactly one tool call per response and leave assistant content empty. Finish with ordered references from current observations, never supply text or prices.
 If a tool is rejected, use its code to correct the call. For an executed empty dish or restaurant search, finish no_results citing that observation. An empty restaurant menu supports detail for its exact restaurant. For insufficient evidence,
 finish clarify with issue {obs_id,code} selecting price_unknown, price_not_listed, or hours_unknown from the observation warnings.
@@ -104,8 +106,8 @@ func catalogDeclarations() []tool.Declaration {
 	return []tool.Declaration{
 		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Put explicit task budget/time in changes, e.g. 18 yuan is 1800 fen. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
 		{Name: "search_restaurants", Description: "Find restaurants by stored name or exact IDs. A budget or dish filter requires an eligible representative dish.", InputSchema: obj(restaurants, "purpose")},
-		{Name: "get_dish_details", Description: "Read price and specification for one exact dish. Use original for a selected variant and all when requested.", InputSchema: obj(map[string]*tool.Schema{
-			"ref": inputRef, "variants": enum("original", "all"), "as_of": enum("current"),
+		{Name: "get_dish_details", Description: "Read price and specification for one exact dish. Include the source message ID for a historical card. Use shown for displayed facts and current for the current menu. Use original for a selected variant and all when requested.", InputSchema: obj(map[string]*tool.Schema{
+			"ref": inputRef, "variants": enum("original", "all"), "as_of": enum("current", "shown"),
 		}, "ref")},
 		{Name: "get_restaurant_menu", Description: "List a restaurant's captured menu with all active variants per food. Default 20 foods, maximum 50. Use an exact restaurant ID or a verified restaurant observation reference.", InputSchema: obj(map[string]*tool.Schema{
 			"restaurant_id": str, "ref": obj(map[string]*tool.Schema{"restaurant_id": str, "obs_id": str}, "restaurant_id", "obs_id"),

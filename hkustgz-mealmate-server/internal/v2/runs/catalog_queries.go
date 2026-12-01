@@ -11,15 +11,17 @@ import (
 )
 
 type catalogScope struct {
-	Purpose       string            `json:"purpose,omitempty"`
-	Filter        catalogConditions `json:"filter"`
-	Version       int               `json:"constraint_version"`
-	Limit         int               `json:"limit,omitempty"`
-	RestaurantIDs []string          `json:"restaurant_ids,omitempty"`
-	RestaurantQ   string            `json:"restaurant_q,omitempty"`
-	MenuID        string            `json:"menu_id,omitempty"`
-	Detail        catalog.Reference `json:"detail"`
-	DetailMode    string            `json:"detail_mode,omitempty"`
+	Purpose        string            `json:"purpose,omitempty"`
+	Filter         catalogConditions `json:"filter"`
+	Version        int               `json:"constraint_version"`
+	Limit          int               `json:"limit,omitempty"`
+	RestaurantIDs  []string          `json:"restaurant_ids,omitempty"`
+	RestaurantQ    string            `json:"restaurant_q,omitempty"`
+	MenuID         string            `json:"menu_id,omitempty"`
+	Detail         catalog.Reference `json:"detail"`
+	DetailMode     string            `json:"detail_mode,omitempty"`
+	DetailAsOf     string            `json:"detail_as_of,omitempty"`
+	DetailSourceID string            `json:"detail_source_message_id,omitempty"`
 }
 
 type catalogQuery struct {
@@ -31,6 +33,7 @@ type catalogQuery struct {
 	Changes []catalogChange
 	State   catalogConstraintState
 	Source  int
+	Shown   []catalogSourceDish
 }
 
 type catalogMenuRef struct {
@@ -49,7 +52,7 @@ type catalogMenuArgs struct {
 type catalogDetailArgs struct {
 	Ref struct {
 		catalog.Reference
-		SourceMessageID string `json:"source_message_id"`
+		SourceMessageID json.RawMessage `json:"source_message_id"`
 	} `json:"ref"`
 	Variants string `json:"variants"`
 	AsOf     string `json:"as_of"`
@@ -128,15 +131,28 @@ func (l *live) parseCatalogQuery(ctx context.Context, call catalogToolCall, dige
 		if args.Ref.RestaurantID == "" || args.Ref.FoodID == "" {
 			return q, rejectCatalog("invalid_arguments")
 		}
-		if args.AsOf == "shown" {
-			return q, rejectCatalog("source_not_available")
-		}
-		if (args.AsOf != "" && args.AsOf != "current") ||
+		if (args.AsOf != "" && args.AsOf != "current" && args.AsOf != "shown") ||
 			(args.Variants != "" && args.Variants != "original" && args.Variants != "all") {
 			return q, rejectCatalog("invalid_arguments")
 		}
-		q.Scope.Detail = args.Ref.Reference
-		q.Scope.DetailMode = args.Variants
+		q.Scope.Detail, q.Scope.DetailMode = args.Ref.Reference, args.Variants
+		if args.Ref.SourceMessageID == nil && args.AsOf != "shown" {
+			return q, nil
+		}
+		if args.Ref.SourceMessageID != nil && json.Unmarshal(args.Ref.SourceMessageID, &q.Scope.DetailSourceID) != nil {
+			return q, rejectCatalog("invalid_arguments")
+		}
+		all := args.Variants == "all"
+		dishes, err := l.sourceCatalogDishes(ctx, q.Scope.DetailSourceID, q.Scope.Detail, all)
+		if err != nil {
+			return q, err
+		}
+		if !all {
+			q.Scope.Detail.VariantID = dishes[0].Item.VariantID
+		}
+		if args.AsOf == "shown" {
+			q.Scope.DetailAsOf, q.Shown = "shown", dishes
+		}
 		return q, nil
 	default:
 		return q, rejectCatalog("invalid_arguments")

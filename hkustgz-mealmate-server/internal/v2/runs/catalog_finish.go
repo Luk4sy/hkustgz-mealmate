@@ -15,6 +15,7 @@ import (
 type catalogSelection struct {
 	Ref         catalog.Reference
 	Observation *catalogObservation
+	Source      *catalogSourceDish
 }
 
 func (l *live) executeCatalogFinish(ctx context.Context, db *sql.DB, digest string, call catalogToolCall) (json.RawMessage, error) {
@@ -93,6 +94,8 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		issueCode = issue.Code
 	}
 	var selected []catalogSelection
+	var hasSource bool
+	shown := map[catalog.Reference]bool{}
 	for _, ref := range proposal.Refs {
 		o, err := l.finalCatalogObservation(ctx, ref.Observation, digest, state.Version, rev)
 		if err != nil {
@@ -119,7 +122,17 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		if err != nil {
 			return result, err
 		}
+		if err := l.bindCatalogSelectionSource(ctx, proposal.Kind, &selection); err != nil {
+			return result, err
+		}
+		hasSource = hasSource || selection.Source != nil
+		if o.Scope.DetailAsOf == "shown" {
+			shown[selection.Ref] = true
+		}
 		selected = append(selected, selection)
+	}
+	if proposal.Kind == "compare" && hasSource {
+		slices.SortStableFunc(selected, compareCatalogSourceOrder)
 	}
 	var alternatives []catalogSelection
 	for _, ref := range proposal.Alternatives {
@@ -138,17 +151,21 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 	}
 	rejected := 0
 	if len(selected)+len(alternatives) > 0 {
-		if db == nil {
-			return result, rt.Fault("catalog_unavailable")
-		}
-		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			if ctx.Err() != nil {
-				return result, ctx.Err()
+		var tx *sql.Tx
+		var err error
+		if len(shown) != len(selected) || len(alternatives) > 0 {
+			if db == nil {
+				return result, rt.Fault("catalog_unavailable")
 			}
-			return result, rt.Fault("catalog_unavailable")
+			tx, err = db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+			if err != nil {
+				if ctx.Err() != nil {
+					return result, ctx.Err()
+				}
+				return result, rt.Fault("catalog_unavailable")
+			}
+			defer tx.Rollback()
 		}
-		defer tx.Rollback()
 		result.Items, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, selected, false)
 		if err == nil {
 			result.Alternatives, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, alternatives, true)
@@ -156,8 +173,10 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		if err != nil {
 			return result, err
 		}
-		if err := tx.Rollback(); err != nil && ctx.Err() != nil {
-			return result, ctx.Err()
+		if tx != nil {
+			if err := tx.Rollback(); err != nil && ctx.Err() != nil {
+				return result, ctx.Err()
+			}
 		}
 		if len(selected) > 0 && len(result.Items) == 0 || proposal.Kind == "compare" && len(result.Items) < 2 {
 			return result, rejectCatalog("invalid_observation")
@@ -168,7 +187,11 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		}
 		rejected = len(selected) - len(result.Items)
 	}
-	result.Text = catalogOutcomeText(proposal, result, state.Conditions.MaxPrice, issueCode, rejected)
+	if proposal.Kind == "compare" && hasSource || proposal.Kind == "detail" && len(shown) > 0 {
+		result.Text = catalogCardFactsText(proposal, result.Items, shown, rejected)
+	} else {
+		result.Text = catalogOutcomeText(proposal, result, state.Conditions.MaxPrice, issueCode, rejected)
+	}
 	return result, nil
 }
 
@@ -228,6 +251,10 @@ func verifyCatalogSelections(ctx context.Context, db catalog.Reader, kind string
 func verifyCatalogSelection(ctx context.Context, db catalog.Reader, kind string, selected catalogSelection, effective catalogConditions,
 	alternative bool) (recommendationItem, bool, error) {
 	ref, o := selected.Ref, selected.Observation
+	if o.Scope.DetailAsOf == "shown" {
+		item := selected.Source.Item
+		return item, shownDishMatches(item, effective), nil
+	}
 	filter := effective.filter(kind == "recommend" || o.Scope.Purpose == "recommend" || alternative)
 	if ref.Complete() {
 		dish, unmet, valid, err := verifyCatalogDish(ctx, db, ref, filter, alternative)

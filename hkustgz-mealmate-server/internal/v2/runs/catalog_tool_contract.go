@@ -158,7 +158,7 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 			return nil, rejectCatalog("invalid_observation")
 		}
 	}
-	if db == nil {
+	if db == nil && query.Scope.DetailAsOf != "shown" {
 		return nil, rt.Fault("catalog_unavailable")
 	}
 	result, err := readCatalogQuery(ctx, db, query)

@@ -101,7 +101,7 @@ Catalog 工具结果统一为 `{status, obs_id?, input_rev, data, code?, warning
 
 Catalog `finish` 在确认 Runtime 提交后返回 `status: "ok"` 和持久化结果引用，并由执行器发出 SDK 内部的 `committed` 信号。`committed` 不属于 Tool Receipt 的状态枚举。详见 [P3.2A 工具契约 §3 和 §5.5](P3.2A-Catalog-Agent-Tools-Contract.md)。
 
-菜品详情引用为 `{restaurant_id, food_id, variant_id?, source_message_id?}`。P3.2A 查菜单引用采用表中独立形状，历史卡片支持在后续接入。用户附带的单个实体优先约束本次指向，冲突返回 `entity_conflict`。比较可以引用当前会话中多条已核实候选。P3.2A 筛选使用原始 `category`、名称或已收录别名、精确 ID、整数分价与带时区的 `at`，规范化分类、菜系、区域及按类型排除留待后续。
+菜品详情引用为 `{restaurant_id, food_id, variant_id?, source_message_id?}`。查菜单引用采用表中独立形状。Slice 3 Task 3.1 在菜品详情中通过 `source_message_id` 绑定同会话的历史推荐结果。用户附带的单个实体优先约束本次指向，冲突返回 `entity_conflict`。比较可以引用当前会话中多条已核实候选。P3.2A 筛选使用原始 `category`、名称或已收录别名、精确 ID、整数分价与带时区的 `at`，规范化分类、菜系、区域及按类型排除留待后续。
 
 查询可收窄当前条件。`search_dishes` 和 `search_restaurants` 共用服务端 Run Constraint State，显式变更使用 `changes[] = {field,op:set|clear,value?,source_input_seq}`。省略即继承，`null` 不代表清除。Go 验证输入归属、字段、版本与操作，再在 Runtime 原子应用整组变更并递增版本一次。事实询价只读。模型理解自然语言条件，真实表达评测验证这一点。搜索依据来自原名、已核对别名、分类、预算及指定餐厅。默认取 3 项，最多 5 项。
 同会话后续 Run 从已提交、同 Catalog 摘要的条件状态继承预算等字段。用户明确要求换批时，模型只提交结构化换批意图，Go 从同会话既有推荐结果提取排除的 `food_id`。旧消息用于对话理解。本轮修改条件仍以本轮已受理输入为来源。
@@ -112,7 +112,7 @@ Catalog `finish` 在确认 Runtime 提交后返回 `status: "ok"` 和持久化�
 | --- | --- | --- |
 | `search_dishes` · guest/account 目录读 | `{purpose:discover或recommend或alternatives, filter?, changes?, cursor?, limit?}` → `{items:[{ref,name,variant_label,price_fen,category,match,evidence}],total?,effective_filters}` | 探索允许无预算；推荐应用单餐资格，预算筛每个规格。`alternatives` 仅在已执行的同版查询确无完全匹配后使用，返回带 `unmet` 的独立集合，不修改原筛选。分页稳定；换批排除已展示 `food_id`。测等价中英条件、15.00/15.01/空价、只有单点白饭、实际空集与证据不全。 |
 | `search_restaurants` · 目录读 | `{purpose:discover或recommend或alternatives, filter?, changes?, restaurant_ids?, cursor?, limit?}` → `{items:[{restaurant_id,name,area,address,hours_state,eligible_dish_refs,menu_count}],effective_filters}` | 指定店 ID 优先。预算或菜品条件须有符合条件的代表规格。显式 `changes[]` 与查菜共用 Runtime 条件状态及原子版本更新。菜单数只计当前收录的可见商品。 |
-| `get_dish_details` · 目录读 | `{ref,variants:original或all,as_of:current}` → `{ref,category,image_url,description,variants:[{variant_id,label,price_fen}],source_refs}` | 核对原店、菜及规格有效性，缺省用原规格，显式 `all` 才列有效规格。P3.2A 的 `shown` 请求返回 `source_not_available`。 |
+| `get_dish_details` · 目录读 | `{ref,variants:original或all,as_of:current或shown}` → `{ref,category,image_url,description,variants:[{variant_id,label,price_fen}],source_refs}` | 核对店、菜及规格 ID。`shown` 从准确的历史消息读取原卡事实，`all` 也仅限原卡已展示规格。引用历史消息查询 `current` 时先核对原卡，显式 `all` 才列该菜当前有效规格。 |
 | `get_restaurant_menu` · 目录读 | `{restaurant_id?,ref?:{restaurant_id,obs_id},at?,cursor?,limit?}` → `{restaurant,hours,groups:[{category,items}],total,total_scope}` | 精确 ID 可单独使用。Go 验证观察属于当前 Run 且包含所引餐厅，显式 ID 与有效引用冲突时先拒绝。默认每页 20 个 food，最多 50 个，超出范围返回 `invalid_arguments`。每个 food 携带全部有效规格，`total` 计符合可见范围的 food 总数。历史卡片引用延后。 |
 | `finish` · 当前 Run 终态权限 | `{kind,refs[],alternative_refs?,reason_codes?,comparison?,issue?,knowledge_obs?,locale}` → 成功回执的 `data: {run_id,result_ref}` 或纠正回执 | `kind` 取 `recommend/search/compare/detail/clarify/no_results/knowledge/chat`。`no_results` 只接受同一输入版本下已执行的 `empty` 观察，证据不足用 `clarify`，其 `issue` 恰好为 `{obs_id,code}`。`refs` 项为 `{obs_id,entity_ref?}`，`alternative_refs` 只接受替代观察。比较为 `{dimensions,preferred_ref?}`，由 `refs` 给出比较对象。问候用本地化短语，知识答案引用通用知识观察及来源。模型只提交引用与提议。 |
 | `web_search_food` · 用户主动询问通用知识 | `{topic,question,source_input_seq}` → `{snippets:[{claim,source_url}],scope:general_food}` | 仅食材常识、制法、菜系、风味、文化。最小查询发送固定检索供应商，不上传账户、对话或门店资料。网络错误明确告知；来源与通用说明同显，门店事实校验拒绝此类观察。测把通用菜谱冒充店内配方、网络失败。 |
@@ -126,6 +126,8 @@ Catalog `finish` 在确认 Runtime 提交后返回 `status: "ok"` 和持久化�
 ## 5. 核验、发布与恢复
 
 Phase 3 遵循 D1 和 D2。目录工具和 Finalizer 共用一份按 SHA-256 校验的只读 Catalog 快照。Runtime 单独保存观察、条件、结果及事件。目录读取结束后，由 Runtime 的单一写事务提交终态。每个成功餐饮 Run 对应一份不可变的 `RecommendationResult`。Runtime 通过 Run 主键约束及只写一次的入口防止插入重复结果、更新或替换既有结果。历史、重放和恢复统一读这条记录。
+
+Slice 3 Task 3.1 通过同会话的 `source_message_id` 读取这份不可变结果。`shown` 的价格、规格和餐厅信息来自原卡，无法确认的字段保留未知。Finalizer 再次核对来源，按原展示顺序生成历史比较，继续在 Runtime 原子保存 `text` 和 `items`。确认预算等条件继续适用，只有历史证据足以验证的比较对象才参与发布。详情和比较可以引用 `shown`，新推荐需要当前目录证据。[历史卡片工具契约](P3.2A-Catalog-Agent-Tools-Contract.md#slice-3-task-31-historical-card-extension)
 
 ```mermaid
 sequenceDiagram
@@ -148,7 +150,11 @@ sequenceDiagram
     end
     A->>F: finish，引用候选与观察
     F->>D: 读取当前 Run、条件版本与观察
-    F->>C: 只读复核所选规格及业务事实
+    alt 当前目录事实
+        F->>C: 只读复核所选规格及业务事实
+    else 原卡显示事实
+        F->>D: 复核源消息、实体和已保存的原卡事实
+    end
     alt 引用或资格失效且可纠正
         F-->>A: 返回结构化纠正
     else 已确定公开结果
