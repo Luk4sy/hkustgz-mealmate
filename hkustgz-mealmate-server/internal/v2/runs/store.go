@@ -268,6 +268,9 @@ func terminal(ctx context.Context, tx *sql.Tx, id, status, code string) error {
 	if err != nil || n == 0 {
 		return err
 	}
+	if err := promoteCatalogPending(ctx, tx, id); err != nil {
+		return err
+	}
 	if err := transitionInputs(ctx, tx, id, 0, "queued", "undelivered"); err != nil {
 		return err
 	}

@@ -16,7 +16,7 @@ const (
 	legacyConversationID      = "legacy-calculator-conversation"
 	legacyRunID               = "legacy-calculator-run"
 	legacyMessageID           = "legacy-calculator-message"
-	wantCatalogRuntimeVersion = 1
+	wantCatalogRuntimeVersion = 2
 )
 
 // Frozen Slice 1 DDL. The fixture must remain pre-migration when Open changes.
@@ -98,7 +98,7 @@ func requireCatalogRuntimeMigration(t *testing.T, db *sql.DB) {
 		t.Fatalf("Runtime user_version=%d, want %d after additive Catalog migration", got, wantCatalogRuntimeVersion)
 	}
 	layout := catalogRuntimeLayout(t, db)
-	for _, table := range []string{"v2_catalog_observation", "v2_constraint_state", "v2_constraint_change_audit", "v2_recommendation_result"} {
+	for _, table := range []string{"v2_catalog_observation", "v2_constraint_state", "v2_constraint_change_audit", "v2_recommendation_result", "v2_catalog_pending_addition"} {
 		if layout[table] == "" {
 			t.Errorf("Runtime migration did not create %s", table)
 		}
@@ -231,4 +231,41 @@ func TestRuntimeCatalogMigrationRollsBackOnConflict(t *testing.T) {
 		t.Fatal("failed migration left a version marker or partial DDL changes")
 	}
 	requireLegacyCalculatorResult(t, raw)
+}
+
+func TestRuntimePendingCheckpointUpgradesVersionOne(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runtime.sqlite")
+	seedSliceOneRuntime(t, path)
+	legacy, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlExec(t, legacy, catalogRuntimeMigration+"PRAGMA user_version=1;")
+	state := `{"max_price_fen":1500,"restaurant_id":"r1"}`
+	if _, err := legacy.ExecContext(t.Context(),
+		"INSERT INTO v2_constraint_state VALUES(?,1,1,?)", legacyRunID, state); err != nil {
+		t.Fatal(err)
+	}
+	original := catalogRuntimeLayout(t, legacy)
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	requireCatalogRuntimeMigration(t, db)
+	requireLegacyCalculatorResult(t, db)
+	migrated := catalogRuntimeLayout(t, db)
+	for name, ddl := range original {
+		if got := migrated[name]; got != ddl {
+			t.Fatalf("version one object %s changed: %s", name, got)
+		}
+	}
+	var got string
+	if err := db.QueryRowContext(t.Context(), "SELECT state_json FROM v2_constraint_state WHERE run_id=?", legacyRunID).Scan(&got); err != nil || got != state {
+		t.Fatalf("previously committed task state changed: %q, %v", got, err)
+	}
 }

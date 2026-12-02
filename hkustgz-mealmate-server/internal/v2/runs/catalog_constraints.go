@@ -291,42 +291,6 @@ ON CONFLICT(run_id) DO UPDATE SET state_json=excluded.state_json`,
 	return err
 }
 
-// saveTerminatedCatalogPending retains only already validated unresolved
-// additions. A failed or cancelled Run cannot commit a proposed release.
-func (l *live) saveTerminatedCatalogPending(ctx context.Context, tx *sql.Tx, digest string, additions []catalogPendingClause) error {
-	if len(additions) == 0 {
-		return nil
-	}
-	var rev int
-	if err := tx.QueryRowContext(ctx, `
-SELECT r.applied_rev FROM v2_run r JOIN v2_conversation c ON c.id=r.conversation
-WHERE r.id=? AND c.owner=? AND r.status IN ('failed','cancelled')`, l.id, l.owner).Scan(&rev); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		return err
-	}
-	state, err := l.readCatalogConstraints(ctx, tx, digest)
-	if err != nil {
-		return err
-	}
-	pending := state.Pending
-	for _, addition := range additions {
-		if addition.RunID != l.id || addition.Seq < 1 || addition.Seq > rev {
-			return rejectCatalog("invalid_intent_source")
-		}
-		if !slices.ContainsFunc(pending, func(clause catalogPendingClause) bool {
-			return clause.Kind == addition.Kind && clause.Value == addition.Value
-		}) {
-			pending = append(pending, addition)
-		}
-	}
-	if len(pending) == len(state.Pending) {
-		return nil
-	}
-	return l.saveCatalogPending(ctx, tx, digest, state.Version, rev, &catalogStoredConditions{state.Conditions, pending})
-}
-
 func narrowCatalogFilter(state catalogConditions, filter catalogFilterInput) (catalogConditions, error) {
 	if filter.MaxPrice != nil {
 		if *filter.MaxPrice < 0 {

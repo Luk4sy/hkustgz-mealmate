@@ -33,7 +33,6 @@ type live struct {
 	catalogIntent     *catalogBoundIntent // written only by the Run tool worker
 	catalogUnresolved []catalogPendingClause
 	catalogQuestion   *catalogIntentQuestion
-	catalogDigest     string
 	ctx               context.Context
 	session           *rt.Session
 	ready             chan struct{}
@@ -310,7 +309,7 @@ func (m *Manager) Cancel(ctx context.Context, owner, rid string) (Snapshot, erro
 		if l == nil {
 			defer m.mu.Unlock()
 			if p := m.pendingStarts[startKey{owner, snap.Conversation}]; p != nil && p.runID == rid {
-				if err := m.cancelRun(ctx, rid, catalogPendingSnapshot{}); err != nil {
+				if err := m.cancelRun(ctx, rid); err != nil {
 					return Snapshot{}, err
 				}
 				p.discard()
@@ -328,17 +327,12 @@ func (m *Manager) Cancel(ctx context.Context, owner, rid string) (Snapshot, erro
 	if m.find(rid) != l {
 		return m.Snapshot(ctx, owner, rid)
 	}
-	if err := m.cancelRun(ctx, rid, l.catalogPendingOnTermination()); err != nil {
+	if err := m.cancelRun(ctx, rid); err != nil {
 		return Snapshot{}, err
 	}
 	return m.Snapshot(ctx, owner, rid)
 }
 
-func (m *Manager) cancelRun(ctx context.Context, rid string, pending catalogPendingSnapshot) error {
-	return transaction(ctx, m.db, func(tx *sql.Tx) error {
-		if err := terminal(ctx, tx, rid, "cancelled", "user_cancelled"); err != nil {
-			return err
-		}
-		return pending.persist(ctx, tx, rid)
-	})
+func (m *Manager) cancelRun(ctx context.Context, rid string) error {
+	return transaction(ctx, m.db, func(tx *sql.Tx) error { return terminal(ctx, tx, rid, "cancelled", "user_cancelled") })
 }

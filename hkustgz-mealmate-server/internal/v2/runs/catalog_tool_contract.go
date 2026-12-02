@@ -165,12 +165,11 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 		if err != nil {
 			return nil, err
 		}
-		if intent != nil {
-			l.catalogDigest = digest
-		}
 		defer func() {
-			if err != nil {
-				l.noteRejectedCatalogIntent(intent, err)
+			if err != nil && ctx.Err() == nil {
+				if persistErr := l.noteRejectedCatalogIntent(ctx, digest, intent, err); persistErr != nil {
+					err = persistErr
+				}
 			}
 		}()
 	}

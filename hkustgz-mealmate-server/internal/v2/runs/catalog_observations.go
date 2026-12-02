@@ -148,6 +148,11 @@ func (l *live) persistCatalogObservation(ctx context.Context, call catalogToolCa
 				return err
 			}
 		}
+		if query.ApplyBudget {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM v2_catalog_pending_addition WHERE run_id=? AND kind='budget'", l.id); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO v2_catalog_observation(id,run_id,model_no,input_rev,call_id,tool,args_sha256,catalog_sha256,constraint_version,
  status,data_json,warnings_json,scope_json,next_cursor,cursor_key_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

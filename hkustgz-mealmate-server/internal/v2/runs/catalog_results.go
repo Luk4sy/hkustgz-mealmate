@@ -201,6 +201,9 @@ WHERE r.id=? AND c.owner=?`, l.id, l.owner).
 				return err
 			}
 		}
+		if err := clearCatalogPending(ctx, tx, l.id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO v2_recommendation_result(run_id,schema_version,catalog_sha256,input_rev,proposal_sha256,payload_json)
 VALUES(?,?,?,?,?,?)`, l.id, recommendationSchemaVersion, digest, step.Rev, proposalSHA, string(body)); err != nil {

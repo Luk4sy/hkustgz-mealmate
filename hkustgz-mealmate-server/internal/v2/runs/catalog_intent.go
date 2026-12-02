@@ -336,23 +336,31 @@ func (l *live) catalogPending(inherited []catalogPendingClause, rev int) []catal
 	return mergeCatalogPending(slices.Clone(catalogPendingForRev(inherited, l.catalogIntent, rev)), l.catalogUnresolved)
 }
 
-func (l *live) noteRejectedCatalogIntent(intent *catalogBoundIntent, err error) {
+func (l *live) noteRejectedCatalogIntent(ctx context.Context, digest string, intent *catalogBoundIntent, err error) error {
 	if intent == nil || intent == l.catalogIntent {
-		return
+		return nil
 	}
 	blocked := intent.blocker()
 	needsClarification := blocked != "" && err == rejectCatalog(blocked)
-	priorClauses := len(l.catalogUnresolved)
+	var additions []catalogPendingClause
 	for _, clause := range intent.pending {
-		if clause.RunID == l.id && clause.Seq == intent.request.Seq && (clause.Kind != "budget" || needsClarification) {
-			l.catalogUnresolved = mergeCatalogPending(l.catalogUnresolved, []catalogPendingClause{clause})
+		if clause.RunID == l.id && clause.Seq == intent.request.Seq && (clause.Kind != "budget" || needsClarification) &&
+			!slices.ContainsFunc(l.catalogUnresolved, func(prior catalogPendingClause) bool {
+				return prior.Kind == clause.Kind && prior.Value == clause.Value
+			}) {
+			additions = append(additions, clause)
 		}
 	}
+	if err := l.checkpointCatalogPending(ctx, digest, intent.request.Seq, additions); err != nil {
+		return err
+	}
+	l.catalogUnresolved = append(l.catalogUnresolved, additions...)
 	if needsClarification {
 		l.catalogQuestion = &catalogIntentQuestion{intent.request.Seq, blocked, intent.pending}
-	} else if len(l.catalogUnresolved) != priorClauses {
+	} else if len(additions) != 0 {
 		l.catalogQuestion = nil
 	}
+	return nil
 }
 
 func catalogIntentQuote(text, quote string) bool {

@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const runtimeSchemaVersion = 1
+const runtimeSchemaVersion = 2
 
 const catalogRuntimeMigration = `
 CREATE TABLE v2_catalog_observation (
@@ -66,6 +66,21 @@ BEGIN
 END;
 `
 
+// This private journal is separate from versioned task state and public
+// Observations. Entries contain verified structured clauses, not user text.
+const catalogPendingMigration = `
+CREATE TABLE v2_catalog_pending_addition (
+ run_id TEXT NOT NULL REFERENCES v2_run(id),
+ input_seq INTEGER NOT NULL,
+ kind TEXT NOT NULL,
+ value TEXT NOT NULL,
+ code TEXT NOT NULL,
+ catalog_sha256 TEXT NOT NULL CHECK (length(catalog_sha256)=64 AND catalog_sha256 NOT GLOB '*[^0-9a-f]*'),
+ PRIMARY KEY (run_id,kind,value),
+ FOREIGN KEY (run_id,input_seq) REFERENCES v2_input(run_id,seq)
+);
+`
+
 func migrateRuntime(ctx context.Context, db *sql.DB, fresh bool) error {
 	return transaction(ctx, db, func(tx *sql.Tx) error {
 		if fresh {
@@ -83,6 +98,11 @@ func migrateRuntime(ctx context.Context, db *sql.DB, fresh bool) error {
 			return nil
 		case 0:
 			if _, err := tx.ExecContext(ctx, catalogRuntimeMigration); err != nil {
+				return fmt.Errorf("migrate Runtime to version 1: %w", err)
+			}
+			fallthrough
+		case 1:
+			if _, err := tx.ExecContext(ctx, catalogPendingMigration); err != nil {
 				return fmt.Errorf("migrate Runtime to version %d: %w", runtimeSchemaVersion, err)
 			}
 			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", runtimeSchemaVersion))

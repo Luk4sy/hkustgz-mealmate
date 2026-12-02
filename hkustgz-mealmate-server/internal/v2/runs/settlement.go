@@ -3,7 +3,6 @@ package runs
 import (
 	"context"
 	"database/sql"
-	"slices"
 	"time"
 
 	rt "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/runtime"
@@ -29,38 +28,9 @@ func (m *Manager) settlementPhase(owner, id string) string {
 	return ""
 }
 
-type catalogPendingSnapshot struct {
-	owner, digest string
-	additions     []catalogPendingClause
-}
-
-func (l *live) catalogPendingOnTermination() catalogPendingSnapshot {
-	// Failure cannot spend an uncommitted release, even within the same
-	// input revision. Retain only additions sourced to this Run.
-	pending := slices.Clone(l.catalogUnresolved)
-	if intent := l.catalogIntent; intent != nil {
-		pending = mergeCatalogPending(pending, intent.pendingBefore)
-		pending = mergeCatalogPending(pending, intent.pending)
-	}
-	pending = slices.DeleteFunc(pending, func(c catalogPendingClause) bool { return c.RunID != l.id })
-	return catalogPendingSnapshot{l.owner, l.catalogDigest, pending}
-}
-
-func (p catalogPendingSnapshot) persist(ctx context.Context, tx *sql.Tx, runID string) error {
-	if len(p.additions) == 0 {
-		return nil
-	}
-	// Recovery needs only the persisted Run identity and the validated
-	// additions. It can outlive the worker and the SDK session.
-	owner := live{id: runID, owner: p.owner}
-	return owner.saveTerminatedCatalogPending(ctx, tx, p.digest, p.additions)
-}
-
-// Hand off the intended terminal outcome and validated pending clauses.
-// The recovery job has no reference to the SDK session or worker context.
+// Recovery reads the Run and any accepted pending additions from SQLite.
 func (m *Manager) endExecution(l *live, cause error) {
 	l.gate.Lock()
-	pending := l.catalogPendingOnTermination()
 	m.activeMu.Lock()
 	delete(m.active, l.id)
 	m.settlements[l.id] = settlementState{l.owner, phaseSettling}
@@ -76,10 +46,10 @@ func (m *Manager) endExecution(l *live, cause error) {
 		status = "cancelled"
 	}
 	m.wg.Add(1)
-	go m.settle(l.id, l.owner, status, code, pending)
+	go m.settle(l.id, l.owner, status, code)
 }
 
-func (m *Manager) settle(id, owner, status, code string, pending catalogPendingSnapshot) {
+func (m *Manager) settle(id, owner, status, code string) {
 	defer m.wg.Done()
 	defer func() {
 		m.activeMu.Lock()
@@ -99,10 +69,7 @@ func (m *Manager) settle(id, owner, status, code string, pending catalogPendingS
 			if prior != "running" {
 				return nil
 			}
-			if err := terminal(ctx, tx, id, status, code); err != nil {
-				return err
-			}
-			return pending.persist(ctx, tx, id)
+			return terminal(ctx, tx, id, status, code)
 		})
 		cancel()
 		if err == nil {
