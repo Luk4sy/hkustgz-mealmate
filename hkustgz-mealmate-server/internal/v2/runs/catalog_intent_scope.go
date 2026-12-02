@@ -52,6 +52,10 @@ func (l *live) catalogFactScope(call catalogToolCall, state catalogConstraintSta
 	return "", nil
 }
 
+func (b *catalogBoundIntent) matchesFactScope(rev int, sha string) bool {
+	return b != nil && b.request.Kind == "fact" && b.request.Seq == rev && sha != "" && b.sha == sha
+}
+
 func (b *catalogBoundIntent) hasLocalPending(runID string) bool {
 	return slices.ContainsFunc(b.pending, func(c catalogPendingClause) bool { return c.RunID == runID }) ||
 		slices.ContainsFunc(b.request.Clauses, func(c catalogIntentClause) bool {
@@ -113,11 +117,15 @@ func (l *live) prepareCatalogSearch(ctx context.Context, db *sql.DB, call catalo
 		}
 	}
 	if b.soft {
+		conditions := state.Conditions
+		if b.request.Kind == "fact" {
+			conditions = catalogConditions{}
+		}
 		restaurant := b.restaurant
 		if restaurant == "" {
-			restaurant = state.Conditions.RestaurantID
+			restaurant = conditions.RestaurantID
 		}
-		if !b.authorizesFilter(state, args.Filter) ||
+		if !b.authorizesFilter(conditions, args.Filter) ||
 			q.Scope.RestaurantQ != "" && restaurant == "" ||
 			len(q.Scope.RestaurantIDs) > 0 && !slices.Equal(q.Scope.RestaurantIDs, []string{restaurant}) {
 			return args, rejectCatalog("condition_not_authorized")
@@ -186,12 +194,12 @@ func (b *catalogBoundIntent) authorizes(change catalogChange) bool {
 	}
 }
 
-func (b *catalogBoundIntent) authorizesFilter(state catalogConstraintState, filter catalogFilterInput) bool {
-	return (filter.Q == "" || filter.Q == state.Conditions.Q || b.hasClause("dish_keyword", filter.Q)) &&
-		(filter.Category == "" || filter.Category == state.Conditions.Category || b.hasClause("category", filter.Category)) &&
-		(filter.RestaurantID == "" || filter.RestaurantID == state.Conditions.RestaurantID || b.restaurant == filter.RestaurantID) &&
-		(filter.At == "" || filter.At == state.Conditions.At || b.hasClause("meal_time", filter.At)) &&
-		(filter.MaxPrice == nil || state.Conditions.MaxPrice != nil && *filter.MaxPrice == *state.Conditions.MaxPrice ||
+func (b *catalogBoundIntent) authorizesFilter(conditions catalogConditions, filter catalogFilterInput) bool {
+	return (filter.Q == "" || filter.Q == conditions.Q || b.hasClause("dish_keyword", filter.Q)) &&
+		(filter.Category == "" || filter.Category == conditions.Category || b.hasClause("category", filter.Category)) &&
+		(filter.RestaurantID == "" || filter.RestaurantID == conditions.RestaurantID || b.restaurant == filter.RestaurantID) &&
+		(filter.At == "" || filter.At == conditions.At || b.hasClause("meal_time", filter.At)) &&
+		(filter.MaxPrice == nil || conditions.MaxPrice != nil && *filter.MaxPrice == *conditions.MaxPrice ||
 			b.cap != nil && *filter.MaxPrice == *b.cap)
 }
 

@@ -210,9 +210,10 @@ func (l *live) searchCatalogQuery(ctx context.Context, db *sql.DB, call catalogT
 		next.Pending = withoutCatalogBudgetBlocker(next.Pending)
 	}
 	base := next.Conditions
-	if call.RequireIntent && q.Scope.IntentSHA == "" && call.Name == "search_restaurants" {
-		// A discovery used solely to resolve a name does not adopt a
-		// previous restaurant scope. It cannot authorize publication.
+	if call.RequireIntent && (intent.matchesFactScope(call.Step.Rev, q.Scope.IntentSHA) ||
+		q.Scope.IntentSHA == "" && call.Name == "search_restaurants") {
+		// Fact queries execute only their current scope. Keep the task and
+		// its version on next; the Observation still binds to that version.
 		base = catalogConditions{}
 	}
 	filter, err := narrowCatalogFilter(base, args.Filter)

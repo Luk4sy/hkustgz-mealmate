@@ -63,7 +63,7 @@ func (l *live) executeCatalogFinish(ctx context.Context, db *sql.DB, digest stri
 			return nil, err
 		}
 	}
-	result, err := l.verifyCatalogProposal(ctx, db, digest, state, call.Step.Rev, proposal, call.RequireIntent)
+	result, err := l.verifyCatalogProposal(ctx, db, digest, state, call.Step.Rev, proposal, call.RequireIntent, intent)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (l *live) finalCatalogObservation(ctx context.Context, id, digest string, v
 }
 
 func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest string, state catalogConstraintState, rev int,
-	proposal catalogFinishArgs, requireIntent bool) (recommendationPayload, error) {
+	proposal catalogFinishArgs, requireIntent bool, intent *catalogBoundIntent) (recommendationPayload, error) {
 	result := recommendationPayload{Kind: proposal.Kind, Items: []recommendationItem{}, Alternatives: []recommendationItem{}}
 	if proposal.Dialogue != nil {
 		if err := l.checkCatalogInput(ctx, rev, proposal.Dialogue.Seq); err != nil {
@@ -219,9 +219,9 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 			}
 			defer tx.Rollback()
 		}
-		result.Items, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, selected, false)
+		result.Items, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, selected, false, intent)
 		if err == nil {
-			result.Alternatives, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, alternatives, true)
+			result.Alternatives, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, alternatives, true, nil)
 		}
 		if err != nil {
 			return result, err
@@ -275,7 +275,7 @@ func resolveCatalogSelection(ref catalogFinishRef, observation *catalogObservati
 }
 
 func verifyCatalogSelections(ctx context.Context, db catalog.Reader, kind string, hard catalogConditions, selections []catalogSelection,
-	alternatives bool) ([]recommendationItem, error) {
+	alternatives bool, intent *catalogBoundIntent) ([]recommendationItem, error) {
 	items := []recommendationItem{}
 	seen := make(map[catalog.Reference]bool, len(selections))
 	for _, selected := range selections {
@@ -284,12 +284,17 @@ func verifyCatalogSelections(ctx context.Context, db catalog.Reader, kind string
 			return nil, rejectCatalog("invalid_observation")
 		}
 		seen[ref] = true
-		// Explicit detail requests may still report facts about an earlier card.
-		if (kind != "detail" || alternatives) && slices.Contains(hard.ExcludedRestaurantIDs, ref.RestaurantID) {
+		o := selected.Observation
+		// A matching current fact Observation supplies the complete scope for
+		// a fact search or comparison. Recommendation and unbound comparison
+		// keep applying the task's hard filters.
+		independentFact := (kind == "search" || kind == "compare") &&
+			intent.matchesFactScope(o.Receipt.InputRev, o.Scope.IntentSHA)
+		if !independentFact && (kind != "detail" || alternatives) && slices.Contains(hard.ExcludedRestaurantIDs, ref.RestaurantID) {
 			continue
 		}
-		effective := selected.Observation.Scope.Filter
-		if kind == "recommend" || kind == "compare" {
+		effective := o.Scope.Filter
+		if kind == "recommend" || kind == "compare" && !independentFact {
 			current, err := narrowCatalogFilter(hard, effective.catalogFilterInput)
 			if err != nil || (current.FoodID != "" && effective.FoodID != "" && current.FoodID != effective.FoodID) {
 				continue
