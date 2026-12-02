@@ -119,6 +119,28 @@ WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, l.id, l.own
 	return state, nil
 }
 
+// A recommendation search can establish a task with no stored filters.
+// Conversely, a constraint state row can hold only pending intent. Check
+// executing Observations and committed scope changes in the same conversation.
+func (l *live) hasCatalogReplacementBasis(ctx context.Context, rev int) (bool, error) {
+	var exists bool
+	err := l.m.db.QueryRowContext(ctx, `
+SELECT EXISTS (
+ SELECT 1
+ FROM v2_run current JOIN v2_conversation c ON c.id=current.conversation
+ JOIN v2_run prior ON prior.conversation=c.id
+ JOIN v2_catalog_observation o ON o.run_id=prior.id
+ WHERE current.id=? AND c.owner=?
+   AND ((prior.rowid<current.rowid AND prior.status<>'running') OR (prior.id=current.id AND o.input_rev<?))
+   AND o.tool IN ('search_dishes','search_restaurants')
+   AND (json_extract(o.scope_json,'$.purpose')='recommend' OR EXISTS (
+     SELECT 1 FROM v2_constraint_change_audit a
+     WHERE a.run_id=o.run_id AND a.version=o.constraint_version AND a.input_rev=o.input_rev
+   ))
+)`, l.id, l.owner, rev).Scan(&exists)
+	return exists, err
+}
+
 func (l *live) checkCatalogInput(ctx context.Context, rev, seq int) error {
 	if seq < 1 || seq > rev {
 		return rejectCatalog("invalid_arguments")

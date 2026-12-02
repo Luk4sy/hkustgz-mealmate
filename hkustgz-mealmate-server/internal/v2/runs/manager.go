@@ -33,6 +33,7 @@ type live struct {
 	catalogIntent     *catalogBoundIntent // written only by the Run tool worker
 	catalogUnresolved []catalogPendingClause
 	catalogQuestion   *catalogIntentQuestion
+	catalogReplaceRev int // last input revision declaring a replacement without a trusted scope
 	ctx               context.Context
 	session           *rt.Session
 	ready             chan struct{}

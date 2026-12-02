@@ -63,6 +63,24 @@ func (b *catalogBoundIntent) hasLocalPending(runID string) bool {
 		})
 }
 
+func (l *live) noteCatalogReplacement(ctx context.Context, intent *catalogBoundIntent) error {
+	if intent == nil || !intent.hasClause("replace_batch", "previous_recommendations") {
+		return nil
+	}
+	if intent.request.Kind != "recommend" {
+		return rejectCatalog("condition_not_authorized")
+	}
+	if l.catalogReplaceRev != 0 {
+		l.catalogReplaceRev = intent.request.Seq
+		return nil
+	}
+	basis, err := l.hasCatalogReplacementBasis(ctx, intent.request.Seq)
+	if err == nil && !basis {
+		l.catalogReplaceRev = intent.request.Seq
+	}
+	return err
+}
+
 func (l *live) prepareCatalogSearch(ctx context.Context, db *sql.DB, call catalogToolCall, q *catalogQuery, state catalogConstraintState, args catalogSearchArgs, b *catalogBoundIntent) (catalogSearchArgs, error) {
 	if err := validateCatalogSearchScope(ctx, db, q, args); err != nil {
 		return args, err
@@ -79,6 +97,9 @@ func (l *live) prepareCatalogSearch(ctx context.Context, db *sql.DB, call catalo
 		if pending := l.catalogPending(state.Pending, call.Step.Rev); len(pending) != 0 {
 			return args, rejectCatalog(pending[0].Code)
 		}
+		if l.catalogReplaceRev == call.Step.Rev || l.catalogReplaceRev != 0 && args.Purpose != "discover" {
+			return args, rejectCatalog("preference_needs_detail")
+		}
 		if call.Name == "search_restaurants" && args.Purpose == "discover" && len(args.Changes) == 0 {
 			return args, nil
 		}
@@ -92,6 +113,13 @@ func (l *live) prepareCatalogSearch(ctx context.Context, db *sql.DB, call catalo
 				return args, rejectCatalog(code)
 			}
 		}
+	}
+	if l.catalogReplaceRev == call.Step.Rev || l.catalogReplaceRev != 0 && b.request.Kind == "recommend" &&
+		(b.budgetReadback || !b.hasExecutableScope(catalogConditions{})) {
+		if pending := l.catalogPending(state.Pending, call.Step.Rev); len(pending) != 0 {
+			return args, rejectCatalog(pending[0].Code)
+		}
+		return args, rejectCatalog("preference_needs_detail")
 	}
 	if b.request.Kind == "fact" && (args.Purpose != "discover" || len(args.Changes) != 0) {
 		return args, rejectCatalog("condition_not_authorized")
@@ -264,6 +292,14 @@ func (l *live) guardCatalogFinish(ctx context.Context, state catalogConstraintSt
 		block = question.code
 		if proposal.Dialogue != nil && proposal.Dialogue.Code == question.code {
 			pending = question.pending
+		}
+	}
+	if l.catalogReplaceRev != 0 {
+		if block == "" {
+			block = "preference_needs_detail"
+		}
+		if l.catalogReplaceRev == rev && proposal.Dialogue == nil {
+			return nil, nil, rejectCatalog(block)
 		}
 	}
 	if proposal.Dialogue != nil {

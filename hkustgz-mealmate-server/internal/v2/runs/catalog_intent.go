@@ -212,10 +212,22 @@ func (l *live) prepareCatalogIntent(ctx context.Context, db *sql.DB, call catalo
 	if err != nil {
 		return nil, err
 	}
-	return l.stageCatalogIntent(ctx, db, state, *req, sha, text)
+	intent, err := l.stageCatalogIntent(state, *req, sha, text)
+	if err != nil {
+		return nil, err
+	}
+	// A sourced hard clause can survive an entity correction. Evaluate
+	// entities only after every clause has passed declaration validation.
+	if err := intent.resolveEntities(ctx, db); err != nil {
+		return intent, err
+	}
+	if intent.preference != "" && intent.hasExecutableScope(state.Conditions) {
+		intent.preference = ""
+	}
+	return intent, nil
 }
 
-func (l *live) stageCatalogIntent(ctx context.Context, db *sql.DB, state catalogConstraintState, req catalogIntentRequest, sha, text string) (*catalogBoundIntent, error) {
+func (l *live) stageCatalogIntent(state catalogConstraintState, req catalogIntentRequest, sha, text string) (*catalogBoundIntent, error) {
 	pending := l.catalogPending(state.Pending, req.Seq)
 	b := &catalogBoundIntent{request: req, sha: sha, pending: slices.Clone(pending), pendingBefore: pending}
 	var budgetBlocked bool
@@ -283,19 +295,6 @@ func (l *live) stageCatalogIntent(ctx context.Context, db *sql.DB, state catalog
 			}
 		case strings.HasPrefix(c.Kind, "prefer_"):
 			return nil, rejectCatalog("invalid_arguments")
-		case c.Kind == "restaurant":
-			if b.restaurant != "" {
-				return nil, rejectCatalog("entity_conflict")
-			}
-			if err := validateCatalogRestaurant(ctx, db, value); err != nil {
-				return nil, err
-			}
-			b.restaurant = value
-		case req.Kind == "fact" && c.Kind == "food":
-			if b.factFood != "" {
-				return nil, rejectCatalog("entity_conflict")
-			}
-			b.factFood = value
 		default:
 			if code := catalogHardDiagnostic(c.Kind); code != "" && !slices.ContainsFunc(b.pending, func(p catalogPendingClause) bool {
 				return p.Kind == c.Kind && p.Value == value
@@ -304,10 +303,32 @@ func (l *live) stageCatalogIntent(ctx context.Context, db *sql.DB, state catalog
 			}
 		}
 	}
-	if b.preference != "" && b.hasExecutableScope(state.Conditions) {
-		b.preference = ""
-	}
 	return b, nil
+}
+
+func (b *catalogBoundIntent) resolveEntities(ctx context.Context, db *sql.DB) error {
+	for _, clause := range b.request.Clauses {
+		if clause.Strength != "hard" {
+			continue
+		}
+		switch {
+		case clause.Kind == "restaurant":
+			if b.restaurant != "" {
+				return rejectCatalog("entity_conflict")
+			}
+			value := strings.TrimSpace(clause.Value)
+			if err := validateCatalogRestaurant(ctx, db, value); err != nil {
+				return err
+			}
+			b.restaurant = value
+		case b.request.Kind == "fact" && clause.Kind == "food":
+			if b.factFood != "" {
+				return rejectCatalog("entity_conflict")
+			}
+			b.factFood = strings.TrimSpace(clause.Value)
+		}
+	}
+	return nil
 }
 
 // Rejected searches cannot establish query evidence or commit an Intent.

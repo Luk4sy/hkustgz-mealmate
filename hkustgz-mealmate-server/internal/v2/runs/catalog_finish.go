@@ -107,6 +107,10 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 			return result, err
 		}
 		question := catalogDialogueQuestions[proposal.Dialogue.Code]
+		if requireIntent && proposal.Dialogue.Code == "preference_needs_detail" && l.catalogReplaceRev != 0 {
+			question.zh = "可以再说一下原来的用餐条件吗？比如预算、餐厅或想吃的菜。"
+			question.en = "Could you restate your original meal requirements, such as your budget, restaurant, or preferred dishes?"
+		}
 		result.Text = question.zh
 		if proposal.Locale == "en" {
 			result.Text = question.en

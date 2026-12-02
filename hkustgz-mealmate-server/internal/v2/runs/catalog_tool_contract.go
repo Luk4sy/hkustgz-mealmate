@@ -161,10 +161,6 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 		if json.Unmarshal(call.Args, &assessment) != nil {
 			return nil, rejectCatalog("invalid_arguments")
 		}
-		intent, err = l.prepareCatalogIntent(ctx, db, call, state, assessment.Intent)
-		if err != nil {
-			return nil, err
-		}
 		defer func() {
 			if err != nil && ctx.Err() == nil {
 				if persistErr := l.noteRejectedCatalogIntent(ctx, digest, intent, err); persistErr != nil {
@@ -172,6 +168,13 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 				}
 			}
 		}()
+		intent, err = l.prepareCatalogIntent(ctx, db, call, state, assessment.Intent)
+		if basisErr := l.noteCatalogReplacement(ctx, intent); basisErr != nil {
+			return nil, basisErr
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	var cursorInput struct {
 		Cursor *string `json:"cursor"`
@@ -242,6 +245,9 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 			intent.pendingBefore = withoutCatalogBudgetBlocker(intent.pendingBefore)
 		}
 		l.catalogIntent = intent
+		if query.Purpose == "recommend" {
+			l.catalogReplaceRev = 0
+		}
 		l.catalogUnresolved = nil
 		l.catalogQuestion = nil
 	}
