@@ -161,6 +161,15 @@ INSERT INTO v2_catalog_observation(id,run_id,model_no,input_rev,call_id,tool,arg
 		if err != nil {
 			return err
 		}
+		if call.RequireIntent && (query.Purpose == "recommend" || query.Source != 0) {
+			// A corrected search establishes the original scope only when its
+			// committed conditions actually match the rejected declaration.
+			if _, err := tx.ExecContext(ctx, `
+DELETE FROM v2_catalog_pending_addition WHERE run_id=? AND input_seq=? AND kind=? AND code=?`,
+				l.id, call.Step.Rev, catalogTaskBoundaryKind, catalogTaskScopeKey(query.State.Conditions)); err != nil {
+				return err
+			}
+		}
 		return emit(ctx, tx, l.id, "tool_activity", object{"tool": call.Name, "state": "executed", "input_rev": call.Step.Rev})
 	})
 }

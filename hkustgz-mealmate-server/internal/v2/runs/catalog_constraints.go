@@ -119,25 +119,38 @@ WHERE current.id=? AND c.owner=? ORDER BY prior.rowid DESC LIMIT 1`, l.id, l.own
 	return state, nil
 }
 
-// A recommendation search can establish a task with no stored filters.
-// Conversely, a constraint state row can hold only pending intent. Check
-// executing Observations and committed scope changes in the same conversation.
-func (l *live) hasCatalogReplacementBasis(ctx context.Context, rev int) (bool, error) {
+// A trusted recommendation or committed change may establish an unrestricted
+// task. Evidence before the latest rejected scope change cannot establish it.
+// correctingScope exempts only a matching retry in the same input revision.
+func (l *live) hasCatalogReplacementBasis(ctx context.Context, rev int, correctingScope string) (bool, error) {
 	var exists bool
 	err := l.m.db.QueryRowContext(ctx, `
-SELECT EXISTS (
- SELECT 1
+WITH task_runs AS (
+ SELECT prior.id, prior.rowid AS run_order
  FROM v2_run current JOIN v2_conversation c ON c.id=current.conversation
  JOIN v2_run prior ON prior.conversation=c.id
- JOIN v2_catalog_observation o ON o.run_id=prior.id
- WHERE current.id=? AND c.owner=?
-   AND ((prior.rowid<current.rowid AND prior.status<>'running') OR (prior.id=current.id AND o.input_rev<?))
+ WHERE current.id=?1 AND c.owner=?2
+   AND (prior.id=current.id OR (prior.rowid<current.rowid AND prior.status<>'running'))
+), boundary AS (
+ SELECT r.run_order, p.input_seq
+ FROM task_runs r JOIN v2_catalog_pending_addition p ON p.run_id=r.id
+ WHERE p.kind=?4 AND (r.id<>?1 OR p.input_seq<=?3)
+   AND NOT (r.id=?1 AND p.input_seq=?3 AND p.code=?5)
+ ORDER BY r.run_order DESC, p.input_seq DESC LIMIT 1
+)
+SELECT EXISTS (
+ SELECT 1 FROM task_runs r JOIN v2_catalog_observation o ON o.run_id=r.id
+ WHERE (r.id<>?1 OR o.input_rev<?3)
    AND o.tool IN ('search_dishes','search_restaurants')
    AND (json_extract(o.scope_json,'$.purpose')='recommend' OR EXISTS (
      SELECT 1 FROM v2_constraint_change_audit a
      WHERE a.run_id=o.run_id AND a.version=o.constraint_version AND a.input_rev=o.input_rev
    ))
-)`, l.id, l.owner, rev).Scan(&exists)
+   AND NOT EXISTS (
+     SELECT 1 FROM boundary b
+     WHERE b.run_order>r.run_order OR (b.run_order=r.run_order AND b.input_seq>=o.input_rev)
+   )
+)`, l.id, l.owner, rev, catalogTaskBoundaryKind, correctingScope).Scan(&exists)
 	return exists, err
 }
 

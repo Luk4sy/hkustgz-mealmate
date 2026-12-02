@@ -63,7 +63,7 @@ func (b *catalogBoundIntent) hasLocalPending(runID string) bool {
 		})
 }
 
-func (l *live) noteCatalogReplacement(ctx context.Context, intent *catalogBoundIntent) error {
+func (l *live) noteCatalogReplacement(ctx context.Context, intent *catalogBoundIntent, correctingScope string) error {
 	if intent == nil || !intent.hasClause("replace_batch", "previous_recommendations") {
 		return nil
 	}
@@ -74,7 +74,7 @@ func (l *live) noteCatalogReplacement(ctx context.Context, intent *catalogBoundI
 		l.catalogReplaceRev = intent.request.Seq
 		return nil
 	}
-	basis, err := l.hasCatalogReplacementBasis(ctx, intent.request.Seq)
+	basis, err := l.hasCatalogReplacementBasis(ctx, intent.request.Seq, correctingScope)
 	if err == nil && !basis {
 		l.catalogReplaceRev = intent.request.Seq
 	}
@@ -476,6 +476,60 @@ func (l *live) checkDeclaredExclusions(ctx context.Context, digest string, inten
 		}
 	}
 	return nil
+}
+
+// The normalized key tracks confirmed scope, independent of quotes and
+// candidate exclusions. The key never contains user text used as provenance.
+func catalogTaskScopeKey(state catalogConditions) string {
+	state.ExcludedFoodIDs, state.ExcludedRestaurantIDs = nil, nil
+	state.Q = strings.ToLower(state.Q)
+	key, _ := catalogJSONDigest(state) // catalogConditions is JSON-serializable.
+	return key
+}
+
+func (b *catalogBoundIntent) changedTaskScope(state catalogConditions) string {
+	if b == nil || b.request.Kind != "recommend" {
+		return ""
+	}
+	before := catalogTaskScopeKey(state)
+	if b.cap != nil {
+		state.MaxPrice = b.cap
+	}
+	if b.restaurant != "" {
+		state.RestaurantID = b.restaurant
+	}
+	for _, c := range b.request.Clauses {
+		if c.Strength != "hard" {
+			continue
+		}
+		value := strings.TrimSpace(c.Value)
+		switch c.Kind {
+		case "clear_restaurant":
+			state.RestaurantID = ""
+		case "food":
+			state.FoodID = value
+		case "clear_food":
+			state.FoodID = ""
+		case "category":
+			state.Category = value
+		case "clear_category":
+			state.Category = ""
+		case "dish_keyword":
+			state.Q = value
+		case "clear_dish_query":
+			state.Q = ""
+		case "meal_time":
+			if err := applyCatalogChange(&state, newCatalogAuthorizedChange("at", value, b.request.Seq)); err != nil {
+				return ""
+			}
+		case "clear_meal_time":
+			state.At = ""
+		}
+	}
+	if after := catalogTaskScopeKey(state); after != before {
+		return after
+	}
+	return ""
 }
 
 func (b *catalogBoundIntent) hasExecutableScope(state catalogConditions) bool {

@@ -8,6 +8,10 @@ import (
 	rt "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/runtime"
 )
 
+// Task boundaries record rejected, sourced scope changes. They are private
+// replacement provenance and are never promoted as pending constraints.
+const catalogTaskBoundaryKind = "task_boundary"
+
 // checkpointCatalogPending runs under the Run gate, after the intent's source
 // has been verified and before a rejected tool call is acknowledged. It never
 // versions the task, applies a release, or records a query Observation.
@@ -70,7 +74,7 @@ SELECT p.input_seq,p.kind,p.value,p.code,p.catalog_sha256,c.owner
 FROM v2_catalog_pending_addition p
 JOIN v2_run r ON r.id=p.run_id
 JOIN v2_conversation c ON c.id=r.conversation
-WHERE p.run_id=? ORDER BY p.input_seq,p.rowid`, runID)
+WHERE p.run_id=? AND p.kind<>? ORDER BY p.input_seq,p.rowid`, runID, catalogTaskBoundaryKind)
 	if err != nil {
 		return err
 	}
@@ -107,6 +111,6 @@ WHERE p.run_id=? ORDER BY p.input_seq,p.rowid`, runID)
 }
 
 func clearCatalogPending(ctx context.Context, tx *sql.Tx, runID string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM v2_catalog_pending_addition WHERE run_id=?", runID)
+	_, err := tx.ExecContext(ctx, "DELETE FROM v2_catalog_pending_addition WHERE run_id=? AND kind<>?", runID, catalogTaskBoundaryKind)
 	return err
 }

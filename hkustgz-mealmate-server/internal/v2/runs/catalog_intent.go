@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -357,7 +358,7 @@ func (l *live) catalogPending(inherited []catalogPendingClause, rev int) []catal
 	return mergeCatalogPending(slices.Clone(catalogPendingForRev(inherited, l.catalogIntent, rev)), l.catalogUnresolved)
 }
 
-func (l *live) noteRejectedCatalogIntent(ctx context.Context, digest string, intent *catalogBoundIntent, err error) error {
+func (l *live) noteRejectedCatalogIntent(ctx context.Context, digest string, intent *catalogBoundIntent, nextTaskScope string, err error) error {
 	if intent == nil || intent == l.catalogIntent {
 		return nil
 	}
@@ -372,7 +373,20 @@ func (l *live) noteRejectedCatalogIntent(ctx context.Context, digest string, int
 			additions = append(additions, clause)
 		}
 	}
-	if err := l.checkpointCatalogPending(ctx, digest, intent.request.Seq, additions); err != nil {
+	checkpoint := additions
+	if _, rejected := err.(catalogRejection); nextTaskScope != "" && rejected {
+		basis, err := l.hasCatalogReplacementBasis(ctx, intent.request.Seq, "")
+		if err != nil {
+			return err
+		}
+		if basis {
+			checkpoint = append(checkpoint, catalogPendingClause{
+				RunID: l.id, Seq: intent.request.Seq, Kind: catalogTaskBoundaryKind,
+				Value: strconv.Itoa(intent.request.Seq), Code: nextTaskScope,
+			})
+		}
+	}
+	if err := l.checkpointCatalogPending(ctx, digest, intent.request.Seq, checkpoint); err != nil {
 		return err
 	}
 	l.catalogUnresolved = append(l.catalogUnresolved, additions...)

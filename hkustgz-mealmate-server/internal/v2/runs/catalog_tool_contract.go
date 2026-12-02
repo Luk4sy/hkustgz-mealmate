@@ -161,15 +161,19 @@ func (l *live) executeCatalogRead(ctx context.Context, db *sql.DB, digest string
 		if json.Unmarshal(call.Args, &assessment) != nil {
 			return nil, rejectCatalog("invalid_arguments")
 		}
+		var nextTaskScope string
 		defer func() {
 			if err != nil && ctx.Err() == nil {
-				if persistErr := l.noteRejectedCatalogIntent(ctx, digest, intent, err); persistErr != nil {
+				if persistErr := l.noteRejectedCatalogIntent(ctx, digest, intent, nextTaskScope, err); persistErr != nil {
 					err = persistErr
 				}
 			}
 		}()
 		intent, err = l.prepareCatalogIntent(ctx, db, call, state, assessment.Intent)
-		if basisErr := l.noteCatalogReplacement(ctx, intent); basisErr != nil {
+		if err == nil {
+			nextTaskScope = intent.changedTaskScope(state.Conditions)
+		}
+		if basisErr := l.noteCatalogReplacement(ctx, intent, nextTaskScope); basisErr != nil {
 			return nil, basisErr
 		}
 		if err != nil {
