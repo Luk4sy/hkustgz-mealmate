@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHttpAdapter } from './index.ts'
-import { dishSearchPath, mapCatalogDish, mapCatalogRestaurant, mapPage, restaurantSearchPath } from './catalog.ts'
+import { dishSearchPath, mapCatalogDish, mapCatalogRestaurant, mapPage, menuPath, restaurantPath, restaurantSearchPath } from './catalog.ts'
 
 const sha = '59f769b0c8591426d04bcfcd8b032f948260e1ae7d71a75799d08d3435dd706a'
 
@@ -132,4 +132,41 @@ test('an empty result is a valid page', async () => {
   const { fetchImpl } = recordingFetch(() => jsonResponse(200, { items: [], next_cursor: null, total: 0, catalog_sha256: sha }))
   const page = await createHttpAdapter({ fetchImpl, storage: null }).catalog.searchRestaurants({}, null)
   assert.deepEqual(page, { items: [], nextCursor: null, total: 0, snapshot: sha })
+})
+
+test('restaurant detail keeps recorded schedule rows as stored', () => {
+  const r = mapCatalogRestaurant({
+    ...restaurant,
+    opening_hours: [...restaurant.opening_hours, { weekdays: [], start_minute: null, end_minute: null, daypart: '午市', parse_status: 'unparsed' }],
+    closed_weekdays: [3],
+  })
+  assert.deepEqual(r.schedule, [
+    { weekdays: [1, 2, 3, 4, 5, 6, 7], startMinute: 480, endMinute: 1260, daypart: null, parseStatus: 'parsed' },
+    { weekdays: [], startMinute: null, endMinute: null, daypart: '午市', parseStatus: 'unparsed' },
+  ])
+  assert.deepEqual(r.closedWeekdays, [3])
+  assert.equal(mapCatalogRestaurant({ ...restaurant, hours_state: 'closed' }).openingStatus, 'closed')
+  assert.throws(() => mapCatalogRestaurant({ ...restaurant, opening_hours: [{ weekdays: ['mon'] }] }), { name: 'ProtocolError' })
+})
+
+test('detail and menu paths encode the ID as one segment and send only supported params', () => {
+  assert.equal(restaurantPath('REST_SX_001', null), '/api/v2/catalog/restaurants/REST_SX_001')
+  assert.equal(restaurantPath('a/b c', '2026-12-03T04:00:00.000Z'), '/api/v2/catalog/restaurants/a%2Fb%20c?at=2026-12-03T04%3A00%3A00.000Z')
+  assert.equal(menuPath('REST_SX_001', null), '/api/v2/catalog/restaurants/REST_SX_001/menu')
+  assert.equal(menuPath('REST_SX_001', 'c/1'), '/api/v2/catalog/restaurants/REST_SX_001/menu?cursor=c%2F1')
+})
+
+test('restaurant detail and menu load independently; a missing restaurant is NotFound', async () => {
+  const { urls, fetchImpl } = recordingFetch((url) => {
+    if (url.endsWith('/menu')) return jsonResponse(200, { items: [{ ...dish, restaurant_id: 'REST_SX_001', variants: [] , price_fen: null, price_basis: null, price_variant_id: null }], next_cursor: null, total: 1, catalog_sha256: sha })
+    if (url.includes('/restaurants/GONE')) return jsonResponse(404, { code: 'not_found', message: 'Catalog resource not found', retryable: false })
+    return jsonResponse(200, restaurant)
+  })
+  const catalog = createHttpAdapter({ fetchImpl, storage: null }).catalog
+  const [r, menu] = await Promise.all([catalog.getRestaurant('REST_SX_001', null), catalog.getMenu('REST_SX_001', null)])
+  assert.equal(r.dishCount, 135)
+  assert.equal(menu.items[0].variants.length, 0)
+  assert.equal(menu.items[0].price, null)
+  await assert.rejects(catalog.getRestaurant('GONE', null), { name: 'NotFoundError' })
+  assert.deepEqual(urls.slice(0, 2).sort(), ['/api/v2/catalog/restaurants/REST_SX_001', '/api/v2/catalog/restaurants/REST_SX_001/menu'])
 })

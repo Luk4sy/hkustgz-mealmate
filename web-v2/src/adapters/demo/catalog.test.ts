@@ -48,8 +48,13 @@ test('demo search pages with an opaque cursor and rejects a bad one', async () =
 
 test('details return the restaurant menu and the dish with its restaurant', async () => {
   const catalog = createDemoCatalog(0)
-  const detail = await catalog.getRestaurant('r-noodle')
-  assert.ok(detail.menu.length > 0 && detail.menu.every(d => d.restaurantId === 'r-noodle'))
+  const restaurant = await catalog.getRestaurant('r-noodle', null)
+  assert.equal(restaurant.id, 'r-noodle')
+  const menu = await catalog.getMenu('r-noodle', null)
+  assert.ok(menu.items.length > 0 && menu.items.every(d => d.restaurantId === 'r-noodle'))
+  assert.equal(menu.total, restaurant.dishCount)
+  await assert.rejects(catalog.getRestaurant('nope', null), { name: 'NotFoundError' })
+  await assert.rejects(catalog.getMenu('nope', null), { name: 'NotFoundError' })
   const dish = await catalog.getDish('d-wonton')
   assert.equal(dish.restaurant?.id, 'r-cantonese')
   await assert.rejects(catalog.getDish('nope'), { name: 'NotFoundError' })

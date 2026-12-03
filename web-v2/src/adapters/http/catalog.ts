@@ -6,12 +6,14 @@
  * fen; lists are cursor-paginated. Nothing here calls the LLM.
  */
 import { ApiError, HttpClient, ProtocolError } from '../../services/http.ts'
-import type { CampusScope, Dish, DishVariant, OpeningStatus, PriceBasis, PriceSummary, Restaurant } from '../../contracts/domain.ts'
+import type { CampusScope, Dish, DishVariant, OpeningStatus, PriceBasis, PriceSummary, Restaurant, ScheduleEntry } from '../../contracts/domain.ts'
 import { InvalidCursorError, NotFoundError } from '../types.ts'
 import type { CatalogAdapter, DishQuery, Page, RestaurantQuery } from '../types.ts'
 import { asArray, asObject, nullableString, requiredString, type JsonObject } from './v2Results.ts'
 
 const base = '/api/v2/catalog'
+/** One opaque ID as one percent-encoded path segment. */
+const segment = (id: string) => encodeURIComponent(id)
 
 function nullableFen(value: unknown): number | null {
   if (value === null) return null
@@ -82,6 +84,31 @@ export function mapCatalogDish(value: unknown): Dish {
   }
 }
 
+function nullableInt(value: unknown): number | null {
+  if (value === null) return null
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return value
+  throw new ProtocolError()
+}
+
+function weekdays(value: unknown): number[] {
+  return asArray(value).map((day) => {
+    if (typeof day === 'number' && Number.isSafeInteger(day)) return day
+    throw new ProtocolError()
+  })
+}
+
+function scheduleEntry(value: unknown): ScheduleEntry {
+  const row = asObject(value)
+  if (typeof row.parse_status !== 'string') throw new ProtocolError()
+  return {
+    weekdays: weekdays(row.weekdays),
+    startMinute: nullableInt(row.start_minute),
+    endMinute: nullableInt(row.end_minute),
+    daypart: nullableString(row.daypart),
+    parseStatus: row.parse_status,
+  }
+}
+
 export function mapCatalogRestaurant(value: unknown): Restaurant {
   const r = asObject(value)
   return {
@@ -93,6 +120,8 @@ export function mapCatalogRestaurant(value: unknown): Restaurant {
     openingStatus: hoursState(r.hours_state),
     hours: null,
     campus: campus(r.area),
+    schedule: asArray(r.opening_hours).map(scheduleEntry),
+    closedWeekdays: weekdays(r.closed_weekdays),
     description: null,
     dishCount: count(r.menu_count),
     priceRange: null,
@@ -154,8 +183,20 @@ async function read<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createV2Catalog(client: HttpClient): Pick<CatalogAdapter, 'searchRestaurants' | 'searchDishes'> {
+export function restaurantPath(id: string, at: string | null): string {
+  return `${base}/restaurants/${segment(id)}${search([['at', at]], null)}`
+}
+
+export function menuPath(restaurantId: string, cursor: string | null): string {
+  return `${base}/restaurants/${segment(restaurantId)}/menu${search([], cursor)}`
+}
+
+export function createV2Catalog(client: HttpClient): Pick<CatalogAdapter, 'searchRestaurants' | 'searchDishes' | 'getRestaurant' | 'getMenu'> {
   return {
+    getRestaurant: (id, at, signal) => read(() =>
+      client.json(restaurantPath(id, at), { signal }, mapCatalogRestaurant)),
+    getMenu: (restaurantId, cursor, signal) => read(() =>
+      client.json(menuPath(restaurantId, cursor), { signal }, v => mapPage(v, mapCatalogDish))),
     searchRestaurants: (query, cursor, signal) => read(() =>
       client.json(restaurantSearchPath(query, cursor), { signal }, v => mapPage(v, mapCatalogRestaurant))),
     searchDishes: (query, cursor, signal) => read(() =>

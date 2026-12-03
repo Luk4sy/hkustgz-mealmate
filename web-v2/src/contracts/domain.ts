@@ -73,7 +73,21 @@ export interface RestaurantSummary {
   hours: string | null
   /** Recorded campus membership; absent for data that does not carry it. */
   campus?: CampusScope
+  /** Recorded weekly schedule (Backend V2). Not live status. */
+  schedule?: ScheduleEntry[]
+  /** Recorded closing weekdays, Monday 1 … Sunday 7. */
+  closedWeekdays?: number[]
   demo: boolean
+}
+
+/** One recorded weekly opening row, kept as stored. Minutes are local minutes since midnight. */
+export interface ScheduleEntry {
+  weekdays: number[]
+  startMinute: number | null
+  endMinute: number | null
+  daypart: string | null
+  /** Only `parsed` rows are an established schedule. */
+  parseStatus: string
 }
 
 export interface Restaurant extends RestaurantSummary {
@@ -81,11 +95,6 @@ export interface Restaurant extends RestaurantSummary {
   dishCount: number
   /** Lowest and highest recorded variant price; `null` when no price is known. */
   priceRange: { min: number; max: number } | null
-}
-
-export interface RestaurantDetail {
-  restaurant: Restaurant
-  menu: Dish[]
 }
 
 export interface DishDetail {

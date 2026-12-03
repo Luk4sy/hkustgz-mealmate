@@ -121,7 +121,7 @@ V1 兼容映射见 [legacy.ts](../src/adapters/http/legacy.ts)。下面列出完
 | B6 | 会话标题和最后一条摘要 | 侧栏「最近对话」 | 本地 V2 提供标题，最后一条摘要尚待接入 |
 | B7 | 删除会话 | 资料页对话记录 | 本地 HTTP 模式未接入 |
 | B8 | Explore 检索：按关键词、分类、区域、营业状态查餐厅；按关键词、分类、价格上限查菜品。全部不经过 LLM | Explore 页面 | **Phase 3 已提供并接入**，见第 6 节。没有分类/区域列表接口，界面按第 6 节处理 |
-| B9 | 餐厅详情：地址、营业时间、简介、价格区间 | 餐厅详情页 | V1 只有 `/restaurants/{id}/menu`，详情字段不全 |
+| B9 | 餐厅详情：地址、营业时间、简介、价格区间 | 餐厅详情页 | **Phase 3 已提供并接入**：地址、校内外范围、菜品数、收录的每周时段、分页菜单。没有简介和价格区间，界面不显示这两项 |
 | B10 | 账号显示名和界面语言的存储 | 资料页 | V1 资料只有偏好和忌口 |
 
 新增字段应先同步共享 Spec 和 `src/contracts/`。本地开发代理只服务回环地址。生产账号、登录与身份隔离仍待接入。
@@ -166,3 +166,10 @@ V1 兼容映射见 [legacy.ts](../src/adapters/http/legacy.ts)。下面列出完
 - 错误：`404` 对应 `NotFoundError`；`invalid_cursor` 对应 `InvalidCursorError`；`catalog_unavailable`（503）显示可重试的提示；`invalid_input` 提示调整筛选条件。
 
 本地联调：`VITE_MEALMATE_ADAPTER=http`、`MEALMATE_V2_PROXY_TARGET=http://127.0.0.1:8093`、`MEALMATE_V2_DEV_TOKEN=<与后端 MEALMATE_DEV_TOKEN 相同>`，然后执行 `npm run dev -- --port <空闲端口>`。Catalog 接口本身不需要令牌，令牌只供会话接口使用，并且只保存在 Vite 代理进程里。
+
+### 6.2 餐厅详情与菜单（已接入）
+
+- `getRestaurant(id, at)` 调用 `GET /api/v2/catalog/restaurants/{id}?at=…`；`getMenu(id, cursor)` 调用 `GET /api/v2/catalog/restaurants/{id}/menu`。两者在页面打开时并行请求。`at` 在打开页面时固定。ID 按一个路径段做百分号编码。
+- 营业时间只展示 `parse_status: "parsed"`、星期为 1–7、开始与结束分钟都有值且不相等的行，例如「每天 08:00–21:00」；`closed_weekdays` 显示为「周三休息」。状态文字是「按收录时段营业/休息」，不表示实时营业。见 [src/features/schedule.ts](../src/features/schedule.ts)。
+- 菜单分页按菜品计数，界面显示「已显示 n / total」和「加载更多」。按原始分类分组，`null` 分类显示为「未分类」。没有有效规格的菜显示「价格未知」。
+- 餐厅返回 404 时显示「找不到这条记录」。菜单加载失败只影响菜单区域，可以单独重试。

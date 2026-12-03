@@ -21,7 +21,6 @@ export function createHttpAdapter(options: HttpClientOptions & { locale?: () => 
     catalog: {
       // No facet endpoint in Backend V2, so listCategories is omitted.
       ...createV2Catalog(client),
-      getRestaurant: fail('catalog.getRestaurant'),
       getDish: fail('catalog.getDish'),
     },
     profile: {

@@ -1,5 +1,5 @@
 import type { Conversation, ConversationSummary, RunEvent, SendMessageInput } from '../contracts/agent.ts'
-import type { CampusScope, Dish, DishDetail, Locale, Restaurant, RestaurantDetail } from '../contracts/domain.ts'
+import type { CampusScope, Dish, DishDetail, Locale, Restaurant } from '../contracts/domain.ts'
 
 /**
  * The single boundary between UI and backend. Pages and components only talk
@@ -74,7 +74,10 @@ export interface CatalogAdapter {
   listCategories?(signal?: AbortSignal): Promise<string[]>
   searchRestaurants(query: RestaurantQuery, cursor: string | null, signal?: AbortSignal): Promise<Page<Restaurant>>
   searchDishes(query: DishQuery, cursor: string | null, signal?: AbortSignal): Promise<Page<Dish>>
-  getRestaurant(id: string, signal?: AbortSignal): Promise<RestaurantDetail>
+  /** `at` (RFC 3339) evaluates the recorded schedule into `openingStatus`; `null` leaves it unknown. */
+  getRestaurant(id: string, at: string | null, signal?: AbortSignal): Promise<Restaurant>
+  /** Menu of one restaurant at the dish level, cursor-paginated. */
+  getMenu(restaurantId: string, cursor: string | null, signal?: AbortSignal): Promise<Page<Dish>>
   getDish(id: string, signal?: AbortSignal): Promise<DishDetail>
 }
 

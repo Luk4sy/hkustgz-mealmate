@@ -7,18 +7,13 @@ import { useI18n } from '../i18n/I18n.tsx'
 import { useAgent } from '../state/AgentProvider.tsx'
 import { useLoad } from '../state/useLoad.ts'
 import { usePagedList } from '../state/usePagedList.ts'
-import { catalogErrorText, DemoBadge, DishThumb, EmptyState, ErrorState, OpeningBadge, Price, SkeletonRows, Spinner } from '../components/common/Bits.tsx'
+import { catalogErrorText, DemoBadge, DishThumb, EmptyState, ErrorState, OpeningBadge, Price, SkeletonRows } from '../components/common/Bits.tsx'
+import { locationText, PagerFooter } from '../components/catalog/CatalogBits.tsx'
 import { Icon } from '../components/common/Icon.tsx'
 import { AddToChatButton } from '../components/recommendation/DishCard.tsx'
 
 const PRICE_STEPS = [15, 20, 30]
 const CAMPUS: CampusScope[] = ['on_campus', 'off_campus', 'unknown']
-
-/** Where a restaurant is: the recorded area, else its campus scope. */
-export function useLocationText(): (r: Pick<Restaurant, 'area' | 'campus'>) => string | null {
-  const { t } = useI18n()
-  return r => r.area ?? (r.campus ? t(`campus.${r.campus}`) : null)
-}
 
 function Dot(): React.JSX.Element {
   return <span className="dot" aria-hidden="true">·</span>
@@ -26,7 +21,7 @@ function Dot(): React.JSX.Element {
 
 function RestaurantResult({ r, scheduled }: { r: Restaurant; scheduled: boolean }): React.JSX.Element {
   const { t } = useI18n()
-  const location = useLocationText()(r)
+  const location = locationText(t, r)
   return (
     <li className="result-row">
       <a className="result-link" href={href({ name: 'restaurant', id: r.id })}>
@@ -130,29 +125,6 @@ function ExploreResults({ tab, filters, filtered, onClear }: {
         <PagerFooter shown={items.length} total={list.total} hasMore={list.nextCursor !== null} more={results.more} moreError={results.moreError} onMore={results.loadMore} />
       ) : null}
     </section>
-  )
-}
-
-export function PagerFooter({ shown, total, hasMore, more, moreError, onMore }: {
-  shown: number
-  total: number
-  hasMore: boolean
-  more: 'idle' | 'loading' | 'error'
-  moreError: unknown
-  onMore: () => void
-}): React.JSX.Element {
-  const { t } = useI18n()
-  return (
-    <div className="pager">
-      <span className="pager-count">{t('explore.shown', { shown, total })}</span>
-      {more === 'error' ? <ErrorState message={t('explore.moreFailed', { error: catalogErrorText(t, moreError) })} onRetry={onMore} /> : null}
-      {hasMore && more !== 'error' ? (
-        <button type="button" className="btn btn-ghost btn-sm" disabled={more === 'loading'} onClick={onMore}>
-          {more === 'loading' ? <Spinner /> : null} {t('explore.loadMore')}
-        </button>
-      ) : null}
-      {!hasMore ? <span className="pager-end">{t('explore.end')}</span> : null}
-    </div>
   )
 }
 

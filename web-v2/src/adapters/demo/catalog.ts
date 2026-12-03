@@ -61,11 +61,16 @@ export function createDemoCatalog(latencyMs = 180): CatalogAdapter {
       await wait(latencyMs, signal)
       return paginate(filterDishes(DEMO_DISHES, query), cursor)
     },
-    async getRestaurant(id, signal) {
+    async getRestaurant(id, _at, signal) {
       await wait(latencyMs, signal)
       const restaurant = DEMO_RESTAURANTS.find(r => r.id === id)
       if (!restaurant) throw new NotFoundError(`restaurant ${id}`)
-      return { restaurant, menu: DEMO_DISHES.filter(d => d.restaurantId === id) }
+      return restaurant
+    },
+    async getMenu(restaurantId, cursor, signal) {
+      await wait(latencyMs, signal)
+      if (!DEMO_RESTAURANTS.some(r => r.id === restaurantId)) throw new NotFoundError(`restaurant ${restaurantId}`)
+      return paginate(DEMO_DISHES.filter(d => d.restaurantId === restaurantId), cursor)
     },
     async getDish(id, signal) {
       await wait(latencyMs, signal)
