@@ -37,6 +37,7 @@ type catalogQuery struct {
 	Shown             []catalogSourceDish
 	PreferenceUnknown bool
 	ApplyBudget       bool
+	includeMenuLabels bool
 }
 
 type catalogMenuRef struct {
@@ -129,6 +130,7 @@ func (l *live) parseCatalogQuery(ctx context.Context, db *sql.DB, call catalogTo
 				return q, err
 			}
 			q.Scope.IntentSHA = intentSHA
+			q.includeMenuLabels = l.catalogIntent.matchesFactScope(call.Step.Rev, intentSHA)
 		}
 		q.Scope.MenuID, q.Scope.Limit, q.Cursor = args.RestaurantID, limit, args.Cursor
 		if !at.IsZero() {
@@ -154,6 +156,7 @@ func (l *live) parseCatalogQuery(ctx context.Context, db *sql.DB, call catalogTo
 				return q, err
 			}
 			q.Scope.IntentSHA = intentSHA
+			q.includeMenuLabels = l.catalogIntent.matchesFactScope(call.Step.Rev, intentSHA)
 		}
 		q.Scope.Detail, q.Scope.DetailMode = args.Ref.Reference, args.Variants
 		if args.Ref.SourceMessageID == nil && args.AsOf != "shown" {
@@ -210,8 +213,8 @@ func (l *live) searchCatalogQuery(ctx context.Context, db *sql.DB, call catalogT
 		next.Pending = withoutCatalogBudgetBlocker(next.Pending)
 	}
 	base := next.Conditions
-	if call.RequireIntent && (intent.matchesFactScope(call.Step.Rev, q.Scope.IntentSHA) ||
-		q.Scope.IntentSHA == "" && call.Name == "search_restaurants") {
+	factScope := call.RequireIntent && intent.matchesFactScope(call.Step.Rev, q.Scope.IntentSHA)
+	if factScope || (call.RequireIntent && q.Scope.IntentSHA == "" && call.Name == "search_restaurants") {
 		// Fact queries execute only their current scope. Keep the task and
 		// its version on next; the Observation still binds to that version.
 		base = catalogConditions{}
@@ -242,6 +245,7 @@ func (l *live) searchCatalogQuery(ctx context.Context, db *sql.DB, call catalogT
 			return q, err
 		}
 	}
+	q.includeMenuLabels = factScope && call.Name == "search_dishes" && args.Purpose == "discover"
 	q.Scope.Filter, q.Scope.Version, q.Scope.Limit, q.Scope.Purpose = filter, next.Version, limit, args.Purpose
 	q.Cursor, q.Purpose, q.State, q.Source, q.Changes = args.Cursor, args.Purpose, next, source, args.Changes
 	return q, nil

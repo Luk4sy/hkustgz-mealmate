@@ -179,12 +179,14 @@ sequenceDiagram
 
 | 操作 | 路径与最小响应 |
 | --- | --- |
-| 传统检索与详情 | `GET /restaurants`、`/dishes`、`/categories`、`/restaurants/{id}`、`/restaurants/{id}/menu`、`/dishes/{id}`。列表 `{items,next_cursor,total?}`，支持可选名称/别名、分类、区域、价格、营业；不填预算/时间可直接浏览。Go API 直接查目录。 |
+| 传统检索与详情 | Phase 3 实装 `GET /catalog/restaurants`、`/catalog/restaurants/{id}`、`/catalog/restaurants/{id}/menu`、`/catalog/dishes`、`/catalog/dishes/{id}` 和 `/catalog/dishes/{id}/image`。公开读取启动时核验的同一份 Catalog。列表为 `{items,next_cursor,total,catalog_sha256}`，支持对应的关键词、原始菜单分类、地址范围、价格与目录营业时段筛选。 |
 | 身份与个人资料 | `POST /auth/guest` 幂等取得匿名会话；`POST /auth/register`、`/auth/login`、`/auth/logout`、`/auth/change-password`，`GET/PATCH /me` 读账号或设置界面语言。登录时轮换凭据，密码变更撤销旧凭据。建议游客身份用浏览器会话 cookie，游客历史同一会话可刷新恢复；登录后不自动合并匿名历史。 |
 | 会话与定位 | `GET/POST /conversations`，`GET/DELETE /conversations/{id}`，`GET /conversations/{id}/messages?cursor=`，`GET /conversations/{id}/requests/{client_message_id}`。活动 Run 时删除返回 `409`，停止后可删本人的会话及其消息/状态。 |
 | 发送、进度、控制 | `POST /conversations/{id}/runs` 输入 `{client_message_id,text,entity_ref?}`，返回 `202 {run_id,status,events_url}`。同一编号同内容返回原 Run，同编号异内容 `409`。`GET /runs/{id}` 定位；`GET /runs/{id}/events` 订阅；`POST /runs/{id}/inputs` 接受 `{client_input_id,text,entity_ref?}` 返回 `202 {seq,state}`；`POST /runs/{id}/cancel` 幂等，取消处理中返回 `202`，终态返回持久化状态。 |
 | 偏好 | `GET /me/preferences`；`PATCH/DELETE /me/preferences/{id}` 带版本；`POST /me/preference-proposals` 提交手工新增项，`POST /me/preference-proposals/{id}/decision` 带 `{decision:accept或reject,version}`。手工新增也走提议与明确保存。游客可保留当次条件。 |
 
 **流协议。** SSE 使用 `id: <run内递增seq>`、`event: <type>`、`data: <json>`，每条含 `run_id/conversation_id/seq`。事件为 `accepted`、`progress{stage}`、`tool_activity{tool,state}`、`input_state{input_seq,state}`、`result{message_id,kind,text,items,alternatives,comparison?,sources?}`、`error{code,retryable}`、`done{status}`。持久化后可分段传输已核验正文，初版直接发布一次 `result`。成功 `result→done(completed)`；失败 `error→done(failed)`；用户取消 `done(cancelled)`。事件可重复传输，客户端按 `(run_id,seq)` 去重。用 `Last-Event-ID` 或 `after=seq` 读后续；游标失效则取 Run 快照和消息历史。SSE 只作通知，断线后仍可读出终态。运行日志以 run/conversation/invocation/call/obs/input_rev 关联；不记录凭据、原始提示、私人偏好、内部推理或未过滤的 SDK 错误。
+
+**目录范围。** REST `area` 仅投影目录原始地址已明确标注的校内、校园宿舍或校外归属，其余保留未知。餐厅自身分类尚无结构化记录，`menu_category` 按有可见菜品的原始菜单分类筛店。目录 GET 不创建 Run。聊天中当前正式 Fact 的无筛选餐厅目录，可用 Observation-only `finish search` 提交整份经 Catalog 复核的目录；显式实体引用继续按精确目标发布。[目录路由](../../hkustgz-mealmate-server/internal/v2/httpapi/catalog_discovery.go)
 
 **前端接线。** `/` 的输入创建会话后跳 `/agent/:conversationId`，以同一个客户端编号自动发送一次。`/explore`、`/restaurants/:id`、`/dishes/:id`、`/profile` 为同页应用真实 URL，支持服务器 fallback、浏览器后退、Ctrl/Cmd+Click。会话滚动锚点与 Run 订阅位于页面之上。进入详情可携一个可移除的实体，返回原会话后由用户发送；从 Explore 进入且没有原会话时，建议点“在新会话询问”再创建。右侧消息流按菜卡网格/餐厅列表/比较表/详情渲染；桌面持久侧栏，平板或手机收起。中英文 UI 可切换并保存，Agent 按会话语言应答，餐饮名称保留原始数据。guest/account 使用 HttpOnly、SameSite、生产 Secure cookie，写操作校验 Origin/CSRF，登录/游客模型调用限流，凭据不进模型。具体文件、验收门和展示降级见[实施计划](MealMate-V2-Implementation-Plan.md)。

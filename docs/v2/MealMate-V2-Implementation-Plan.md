@@ -67,7 +67,7 @@
 Phase 2 的目录数据范围是 `restaurant`、`food`、`food_variants` 和 `seed_manifest`。使用原始分类与已收录别名。规范分类、餐厅区域与中英别名的 `catalog_map` 属于 Slice 5 的目录扩展。[Phase 2 Schema](MealMate-V2-Database-Schema.md)
 
 - [ ] **RED**　先确定按 food_id 人工维护的八类 meal_role 映射及夹具，再写 `TestCatalogSeedIdentity`、`TestDishAndRestaurantFirst`、`TestVerifyAndPublish`。正式 HTTP 测例抓捕模型所见候选、最终数据库和 SSE；并发更新用隔离 fixture 控制在查后、核验前。推荐一侧 15.00、15.01、未知价分开，检查同名错店和已停用原规格。
-- [ ] **GREEN**　对独立文件执行显式菜单导入，产出计数/摘要。目录与最终核验共用 `QueryContext`/`QueryRowContext` 读取接口。`Finalizer.Finish(ctx,runID,inputRev,proposal)` 在事务内构建最终结果，按实际可用数返回 3–5 或更少；记录本次展示顺序。客观筛选先于模型排序。`F_BF_060:base`「火山岩石板米饭」可以浏览，不能独立充作正餐；`F_BF_001` 真实零价且 `review_hold`，不能充作免费正餐。
+- [ ] **GREEN**　对独立文件执行显式菜单导入，产出计数/摘要。目录与最终核验共用 `QueryContext`/`QueryRowContext` 读取接口。`Finalizer.Finish(ctx,runID,inputRev,proposal)` 在事务内构建最终结果，按当时评审口径返回 3–5 或更少并记录本次展示顺序。A2 负责人已将产品要求更新为每次推荐 1–3 道。搜索候选分页保持原上限。确定性发布校验另行审批。客观筛选先于模型排序。`F_BF_060:base`「火山岩石板米饭」可以浏览，不能独立充作正餐；`F_BF_001` 真实零价且 `review_hold`，不能充作免费正餐。
 - [ ] **验收**　执行 `python3 -m unittest discover -s pipeline -p 'test_*py'`（仓库根），`go test -race -count=1 ./internal/v2/...`（Go 模块）。证据包含 11/831/831/18、旧用户表零导入、全体价变化/部分有效、证据不足和真实空集、标明未匹配条件的替代、同一 Run 重选、DELETE journal/WAL、COMMIT 不确定且读回、SSE/历史/同编号定位一致。多规格和空价用合成数据验证，单独标明。
 
 ### 切片 3 · 自然检索、多轮与真实 DeepSeek（P0 主线、P1 对话）

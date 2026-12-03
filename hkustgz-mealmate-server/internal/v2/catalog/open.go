@@ -212,7 +212,7 @@ func validateReadOnlyCatalog(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return validateOptionalMenuLabels(ctx, db)
 }
 
 func validateSeed(ctx context.Context, db *sql.DB) error {

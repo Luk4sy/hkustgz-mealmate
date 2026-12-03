@@ -130,6 +130,9 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		issueCode = issue.Code
 	}
 	var selected []catalogSelection
+	var directory []*catalogObservation
+	directoryProposal := proposal.Kind == "search" && len(proposal.Alternatives) == 0 && len(proposal.FactFields) == 0 &&
+		!slices.ContainsFunc(proposal.Refs, func(ref catalogFinishRef) bool { return ref.Entity != nil })
 	var hasSource bool
 	shown := map[catalog.Reference]bool{}
 	for i, ref := range proposal.Refs {
@@ -166,6 +169,10 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 				RequiredTools: []string{"search_dishes", "search_restaurants"},
 				Hint:          "For a menu or dish detail, use finish detail with this observation and the exact entity it contains. For search results, use an existing search observation containing the entity, or run the appropriate search if needed.",
 			}
+		}
+		if directoryProposal && isCatalogDirectoryObservation(o, intent, rev) {
+			directory = append(directory, o)
+			continue
 		}
 		selection, err := resolveCatalogSelection(ref, o)
 		if err != nil {
@@ -206,11 +213,14 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		}
 		alternatives = append(alternatives, selection)
 	}
+	if len(directory) != 0 && len(directory) != len(proposal.Refs) {
+		return result, rejectCatalog("invalid_observation")
+	}
 	rejected := 0
-	if len(selected)+len(alternatives) > 0 {
+	if len(selected)+len(alternatives)+len(directory) > 0 {
 		var tx *sql.Tx
 		var err error
-		if len(shown) != len(selected) || len(alternatives) > 0 {
+		if len(shown) != len(selected) || len(alternatives)+len(directory) > 0 {
 			if db == nil {
 				return result, rt.Fault("catalog_unavailable")
 			}
@@ -222,6 +232,12 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 				return result, rt.Fault("catalog_unavailable")
 			}
 			defer tx.Rollback()
+		}
+		if len(directory) > 0 {
+			selected, err = catalogDirectorySelections(ctx, tx, directory)
+			if err != nil {
+				return result, err
+			}
 		}
 		result.Items, err = verifyCatalogSelections(ctx, tx, proposal.Kind, state.Conditions, selected, false, intent)
 		if err == nil {
@@ -235,7 +251,8 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 				return result, ctx.Err()
 			}
 		}
-		if len(selected) > 0 && len(result.Items) == 0 || proposal.Kind == "compare" && len(result.Items) < 2 {
+		if len(selected) > 0 && len(result.Items) == 0 || proposal.Kind == "compare" && len(result.Items) < 2 ||
+			len(directory) > 0 && len(result.Items) != len(selected) {
 			return result, rejectCatalog("invalid_observation")
 		}
 		if proposal.Compare != nil && proposal.Compare.Preferred != nil &&
@@ -244,10 +261,22 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		}
 		rejected = len(selected) - len(result.Items)
 	}
-	if proposal.Kind == "compare" && hasSource || proposal.Kind == "detail" && len(shown) > 0 {
+	labelComparison := proposal.Kind == "compare" && len(proposal.FactFields) > 0
+	if proposal.Kind == "compare" && (hasSource || labelComparison && len(proposal.Compare.Dimensions) > 0) ||
+		proposal.Kind == "detail" && len(shown) > 0 {
 		result.Text = catalogCardFactsText(proposal, result.Items, shown, rejected)
 	} else {
 		result.Text = catalogOutcomeText(proposal, result, state.Conditions.MaxPrice, issueCode, rejected)
+	}
+	if len(directory) != 0 {
+		result.Text += catalogDirectoryScopeText(result.Items, proposal.Locale)
+	}
+	if len(proposal.FactFields) > 0 {
+		answer, err := catalogFactAnswerText(proposal, result.Items, selected, intent)
+		if err != nil {
+			return result, err
+		}
+		result.Text += "\n\n" + answer
 	}
 	if slices.ContainsFunc(result.Items, func(item recommendationItem) bool {
 		return item.Type == "restaurant" && item.HoursState != nil && *item.HoursState != "unknown"
@@ -261,6 +290,74 @@ func (l *live) verifyCatalogProposal(ctx context.Context, db *sql.DB, digest str
 		}
 	}
 	return result, nil
+}
+
+func isCatalogDirectoryObservation(o *catalogObservation, intent *catalogBoundIntent, rev int) bool {
+	scope := o.Scope
+	filter := scope.Filter
+	return o.Tool == "search_restaurants" && scope.Purpose == "discover" &&
+		intent.matchesFactScope(rev, scope.IntentSHA) && len(intent.request.Clauses) == 0 && intent.request.Budget == nil &&
+		scope.RestaurantQ == "" && len(scope.RestaurantIDs) == 0 &&
+		filter.catalogFilterInput == (catalogFilterInput{}) && filter.FoodID == "" &&
+		len(filter.ExcludedFoodIDs) == 0 && len(filter.ExcludedRestaurantIDs) == 0
+}
+
+// An observation-only finish for an unfiltered Fact search refers to its full
+// directory scope. Keep page size and cursor semantics on the search itself.
+func catalogDirectorySelections(ctx context.Context, db catalog.Reader, observations []*catalogObservation) ([]catalogSelection, error) {
+	restaurants, err := catalog.VisibleRestaurants(ctx, db)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, rt.Fault("catalog_unavailable")
+	}
+	visible := make(map[string]bool, len(restaurants))
+	selections := make([]catalogSelection, 0, len(restaurants))
+	for _, restaurant := range restaurants {
+		visible[restaurant.ID] = true
+		selections = append(selections, catalogSelection{
+			Ref: catalog.Reference{RestaurantID: restaurant.ID}, Observation: observations[0],
+		})
+	}
+	for _, observation := range observations {
+		var data struct {
+			Items []catalog.Reference `json:"items"`
+			Total *int                `json:"total"`
+		}
+		if err := json.Unmarshal(observation.Receipt.Data, &data); err != nil || data.Total == nil ||
+			*data.Total != len(restaurants) || len(data.Items) == 0 {
+			return nil, rejectCatalog("invalid_observation")
+		}
+		for _, item := range data.Items {
+			if !visible[item.RestaurantID] || item.FoodID != "" || item.VariantID != "" {
+				return nil, rejectCatalog("invalid_observation")
+			}
+		}
+	}
+	return selections, nil
+}
+
+func catalogDirectoryScopeText(items []recommendationItem, locale string) string {
+	var campus, offCampus, unknown int
+	for _, item := range items {
+		area := "unknown"
+		if item.Address != nil {
+			area = catalog.RecordedCampusArea(*item.Address)
+		}
+		switch area {
+		case "on_campus":
+			campus++
+		case "off_campus":
+			offCampus++
+		default:
+			unknown++
+		}
+	}
+	if locale == "en" {
+		return fmt.Sprintf(" The recorded addresses list %d on campus (including residence halls), %d off campus, and %d with campus location unverified.", campus, offCampus, unknown)
+	}
+	return fmt.Sprintf(" 按目录地址标注，校内及宿舍区 %d 家，校外 %d 家，位置范围未确认 %d 家。", campus, offCampus, unknown)
 }
 
 func resolveCatalogSelection(ref catalogFinishRef, observation *catalogObservation) (catalogSelection, error) {

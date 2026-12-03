@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	iofs "io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -123,6 +124,7 @@ type developmentService struct {
 	manager             *runs.Manager
 	cancelManagerParent context.CancelFunc
 	catalogDB           *sql.DB
+	catalogImages       *os.Root
 	runtimeDB           *sql.DB
 	lock                *os.File
 	listening           bool
@@ -132,6 +134,7 @@ func openDevelopmentService(ctx context.Context, args []string, newProvider func
 	fs := flag.NewFlagSet("mealmate-v2", flag.ContinueOnError)
 	dev := fs.Bool("dev-calculator", false, "enable the local development calculator")
 	dining := fs.Bool("catalog-agent", false, "enable the local dining agent with a verified Catalog")
+	catalogSkill := fs.Bool("catalog-agent-skill", false, "enable the embedded Catalog Agent Skill")
 	realModel := fs.Bool("deepseek", false, "use the official DeepSeek API with local environment credentials")
 	listen := fs.String("listen", "127.0.0.1:8092", "numeric loopback listen address")
 	provider := fs.String("provider", "", "loopback HTTP OpenAI-compatible model base URL")
@@ -139,8 +142,15 @@ func openDevelopmentService(ctx context.Context, args []string, newProvider func
 	path := fs.String("db", "", "dedicated Runtime SQLite file")
 	catalogPath := fs.String("catalog-db", "", "fixed published Catalog SQLite file")
 	catalogDigest := fs.String("catalog-sha256", "", "expected SHA-256 of the Catalog file")
+	catalogImages := fs.String("catalog-images", "", "verified Catalog image directory")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
+	}
+	if *catalogSkill && !*dining {
+		return nil, errors.New("-catalog-agent-skill requires -catalog-agent")
+	}
+	if *catalogImages != "" && !*dining {
+		return nil, errors.New("-catalog-images requires -catalog-agent")
 	}
 	host, _, addrErr := net.SplitHostPort(*listen)
 	base := *provider
@@ -219,6 +229,12 @@ func openDevelopmentService(ctx context.Context, args []string, newProvider func
 			return nil, err
 		}
 	}
+	if *catalogImages != "" {
+		s.catalogImages, err = os.OpenRoot(*catalogImages)
+		if err != nil {
+			return nil, fmt.Errorf("open Catalog image directory: %w", err)
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -250,6 +266,12 @@ func openDevelopmentService(ctx context.Context, args []string, newProvider func
 	var config rt.Config
 	if *dining {
 		config = runs.WithCatalog(config, s.catalogDB, strings.ToLower(*catalogDigest))
+		if *catalogSkill {
+			config, err = runs.WithCatalogAgentSkill(config)
+			if err != nil {
+				return nil, err
+			}
+		}
 	} else {
 		config = rt.WithDevelopmentCalculator(config)
 	}
@@ -263,6 +285,11 @@ func openDevelopmentService(ctx context.Context, args []string, newProvider func
 	handler := httpapi.DevelopmentHandler(s.manager, token)
 	if *dining {
 		handler = httpapi.CatalogHandler(s.manager, token)
+		var images iofs.FS
+		if s.catalogImages != nil {
+			images = s.catalogImages.FS()
+		}
+		handler = httpapi.WithCatalogDiscovery(handler, s.catalogDB, strings.ToLower(*catalogDigest), images)
 	}
 	s.server = &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	return s, nil
@@ -273,6 +300,9 @@ func (s *developmentService) close() (err error) {
 	// is bound, shutdown keeps the Runtime lock until both pools close.
 	if s.catalogDB != nil && !s.listening {
 		defer func() { err = errors.Join(err, s.catalogDB.Close()) }()
+	}
+	if s.catalogImages != nil {
+		defer func() { err = errors.Join(err, s.catalogImages.Close()) }()
 	}
 	if s.manager != nil {
 		s.manager.Close()

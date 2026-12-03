@@ -89,6 +89,17 @@ func searchCatalogDishes(ctx context.Context, db *sql.DB, q catalogQuery) (catal
 	if err != nil {
 		return catalogQueryResult{}, err
 	}
+	var labels map[string]catalog.MenuLabels
+	if q.includeMenuLabels {
+		foodIDs := make([]string, 0, len(page))
+		for _, match := range page {
+			foodIDs = append(foodIDs, match.Dish.FoodID)
+		}
+		labels, err = catalog.ReadMenuLabels(ctx, db, foodIDs)
+		if err != nil {
+			return catalogQueryResult{}, err
+		}
+	}
 	items := make([]object, 0, len(page))
 	for _, match := range page {
 		dish := match.Dish
@@ -101,6 +112,9 @@ func searchCatalogDishes(ctx context.Context, db *sql.DB, q catalogQuery) (catal
 			"variant_label": nullCatalogString(dish.VariantName), "price_fen": nullCatalogInt(dish.PriceFen),
 			"price_basis": nullCatalogString(dish.PriceBasis), "category": nullCatalogString(dish.Category),
 			"match": describeCatalogMatch(filter, match), "evidence": sourceRefs,
+		}
+		if q.includeMenuLabels {
+			item["menu_labels"] = labels[dish.FoodID]
 		}
 		if len(match.Unmet) != 0 {
 			item["unmet"] = match.Unmet

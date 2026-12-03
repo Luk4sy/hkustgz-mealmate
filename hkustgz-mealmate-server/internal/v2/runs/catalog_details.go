@@ -76,10 +76,18 @@ func readCatalogDish(ctx context.Context, db *sql.DB, q catalogQuery) (catalogQu
 	if err != nil {
 		return result, err
 	}
-	return catalogQueryResult{Status: "ok", Warnings: []string{"description_not_available"}, Data: object{
+	data := object{
 		"ref": ref, "name": food.Name, "category": nullCatalogString(food.Category), "image_url": nullCatalogString(food.Image),
 		"description": nil, "variants": output, "source_refs": sources,
-	}}, nil
+	}
+	if q.includeMenuLabels {
+		labels, err := catalog.ReadMenuLabels(ctx, db, []string{food.FoodID})
+		if err != nil {
+			return result, err
+		}
+		data["menu_labels"] = labels[food.FoodID]
+	}
+	return catalogQueryResult{Status: "ok", Warnings: []string{"description_not_available"}, Data: data}, nil
 }
 
 func readShownCatalogDish(q catalogQuery) catalogQueryResult {
@@ -137,6 +145,17 @@ func readCatalogMenu(ctx context.Context, db *sql.DB, q catalogQuery) (catalogQu
 	for _, v := range variants {
 		byFood[v.FoodID] = append(byFood[v.FoodID], projectCatalogVariant(v))
 	}
+	var labels map[string]catalog.MenuLabels
+	if q.includeMenuLabels {
+		foodIDs := make([]string, 0, len(page))
+		for _, food := range page {
+			foodIDs = append(foodIDs, food.FoodID)
+		}
+		labels, err = catalog.ReadMenuLabels(ctx, db, foodIDs)
+		if err != nil {
+			return result, err
+		}
+	}
 	groups := []catalogMenuGroup{}
 	var category sql.NullString
 	for _, food := range page {
@@ -148,8 +167,12 @@ func readCatalogMenu(ctx context.Context, db *sql.DB, q catalogQuery) (catalogQu
 		if foodVariants == nil {
 			foodVariants = []object{}
 		}
+		item := object{"ref": food.Reference, "name": food.Name, "variants": foodVariants}
+		if q.includeMenuLabels {
+			item["menu_labels"] = labels[food.FoodID]
+		}
 		last := &groups[len(groups)-1]
-		last.Items = append(last.Items, object{"ref": food.Reference, "name": food.Name, "variants": foodVariants})
+		last.Items = append(last.Items, item)
 	}
 	at, _ := parseScheduleTime(q.Scope.Filter.At)
 	hours, err := restaurant.ScheduledState(at)

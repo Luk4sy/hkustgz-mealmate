@@ -54,6 +54,7 @@ func (issue *catalogFinishIssue) UnmarshalJSON(raw []byte) error {
 
 var catalogComparisonDimensions = []string{"price", "restaurant", "variant", "category", "hours"}
 var catalogFinishReasons = []string{"budget", "main_meal", "name", "restaurant", "category", "hours"}
+var catalogPublicFactFields = []string{"ingredients", "cuisine", "spice_level"}
 
 type catalogFinishDialogue struct {
 	Code string `json:"code"`
@@ -109,6 +110,7 @@ type catalogFinishArgs struct {
 	KnowledgeObs *string                `json:"knowledge_obs"`
 	Locale       string                 `json:"locale"`
 	Dialogue     *catalogFinishDialogue `json:"dialogue,omitempty"`
+	FactFields   []string               `json:"fact_fields,omitempty"`
 }
 
 // Inspect the original keys before struct decoding can fold their case or
@@ -128,13 +130,16 @@ func validateCatalogFinishEnvelope(raw []byte) error {
 			return rejectCatalog("invalid_arguments")
 		}
 		switch name {
-		case "kind", "refs", "alternative_refs", "reason_codes", "comparison", "issue", "knowledge_obs", "locale", "dialogue":
+		case "kind", "refs", "alternative_refs", "reason_codes", "comparison", "issue", "knowledge_obs", "locale", "dialogue", "fact_fields":
 		default:
 			return rejectCatalog("invalid_arguments")
 		}
 		seen[name] = true
 		var value json.RawMessage
 		if err := dec.Decode(&value); err != nil {
+			return rejectCatalog("invalid_arguments")
+		}
+		if name == "fact_fields" && bytes.Equal(value, []byte("null")) {
 			return rejectCatalog("invalid_arguments")
 		}
 		if (name == "refs" || name == "alternative_refs") && bytes.Equal(value, []byte("null")) {
@@ -172,12 +177,22 @@ func parseCatalogFinish(raw []byte) (catalogFinishArgs, error) {
 		p.Kind != "knowledge" && p.KnowledgeObs != nil {
 		return p, rejectCatalog("invalid_arguments")
 	}
+	if p.FactFields != nil {
+		if len(p.FactFields) == 0 || (p.Kind != "search" && p.Kind != "detail" && p.Kind != "compare") {
+			return p, rejectCatalog("invalid_arguments")
+		}
+		for i, field := range p.FactFields {
+			if !slices.Contains(catalogPublicFactFields, field) || slices.Contains(p.FactFields[:i], field) {
+				return p, rejectCatalog("invalid_arguments")
+			}
+		}
+	}
 	minimum := 1
 	switch p.Kind {
 	case "recommend", "search", "detail", "no_results":
 	case "compare":
 		minimum = 2
-		if p.Compare == nil || len(p.Compare.Dimensions) == 0 {
+		if p.Compare == nil || p.Compare.Dimensions == nil || len(p.Compare.Dimensions) == 0 && len(p.FactFields) == 0 {
 			return p, rejectCatalog("invalid_arguments")
 		}
 		for _, dimension := range p.Compare.Dimensions {

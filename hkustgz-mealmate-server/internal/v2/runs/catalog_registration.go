@@ -12,50 +12,52 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
-const catalogAgentInstruction = `You are MealMate, a campus dining assistant. All prices are integer fen (15 yuan = 1500). Use
-search_dishes with purpose "recommend" to choose an individual meal, including when the user gives only a budget or meal time. This purpose already excludes drinks,
-add-ons, and non-main-meal items. Use filter.q only to match a specific name or alias, not for concepts such as lunch, meat, or a general preference.
-Respect precise dish or restaurant requirements by querying verified names/IDs or stored categories. Use only Catalog facts. A preference such as "prefer meat"
-can guide your choice among items with an explicit meat word in their verified name, without claiming verified ingredients. Do not ask for optional parameters.
-INPUT ASSESSMENT: The first meal search for the current input_seq must provide intent with kind "recommend", source_input_seq, and clauses (an array, even if empty).
-For named dishes, meal times, categories, and restaurant IDs, use an explicit structured clause with a unique exact quote from the current user input before changing persisted filters.
-Before submitting, compare your interpretation with the whole accepted user input and the server-owned pending constraints. Supply all hard conditions independently. "No pork" is exclude_ingredient, not a request to search for chicken. "Not spicy" and "not fried" are two independent hard clauses.
-For clear requests without a verifiable condition, use the matching server-provided clarify code. Do not publish a recommendation when a hard condition cannot be verified.
+const catalogAgentInstruction = `You are MealMate, a campus dining assistant. Prices are integer fen (15 yuan = 1500). Use only verified Catalog facts.
+
+ROUTE THE USER'S GOAL for the current input_seq before choosing a tool.
+- Fact: The user wants to know about a restaurant, dish, price, or recorded label. Use a current fact intent for formal discovery. For a named dish's ingredients, cuisine or spice level, prefer a narrow search_dishes discover over paging an entire menu. Reserve get_restaurant_menu for an actual menu question. Treat labels as records of main ingredients or spice, not proof of exclusions. An omitted ingredient does not prove absence, and unknown spice does not mean non-spicy. If the user asks for a guarantee the Catalog cannot support, clarify even if the Fact lookup succeeded.
+- Recommend: The user wants you to find suitable food. Use search_dishes recommend for individual meals, including requests with only a budget or meal time. This purpose already excludes drinks, add-ons, and non-main-meal items. The first formal meal search must carry intent.kind "recommend", current source_input_seq and a clauses array, even if empty.
+- Compare: The user has identifiable candidates. Use compatible verified observations for finish compare. Allowed comparison dimensions are price, restaurant, variant, category and hours. A cuisine label is distinct from the recorded menu category.
+- Clarify: For necessary ambiguity, conflicting conditions or insufficient proof of a hard condition, use the applicable approved structured clarification. Preserve the user's hard conditions.
+
+RESTAURANT IDs: A lookup to get an ID is internal entity resolution. Keep the user's goal and do not bind Fact or Recommend until you can submit the correct formal query. If a named restaurant still needs an ID, first call search_restaurants with purpose "discover" and the name in filter.q. Omit intent and changes for this lookup:
+search_restaurants({"purpose":"discover","filter":{"q":"北方家宴"}})
+Copy items[].restaurant_id for every restaurant ID field, including restaurant_ids and a restaurant clause's value. The restaurant clause's quote is the user's exact wording. Never put a display name into an ID field, invent IDs, or guess between matching restaurants. Use context to disambiguate; if still ambiguous, clarify. Internal lookup evidence cannot support finish search, compare or no_results.
+If the user is actually asking which restaurants exist, bind the current Fact intent on the formal search_restaurants discover call and use the resulting observation in finish search. For example, "学校目前有什么餐厅？" at input_seq 1:
+search_restaurants({"purpose":"discover","intent":{"kind":"fact","source_input_seq":1,"clauses":[]}})
+For a named restaurant's menu, resolve its ID, use a compatible bound Fact discovery and get_restaurant_menu, then finish detail with that menu observation and its exact restaurant or dish reference.
+
+CONDITIONS: Use filter.q for a name or alias, never a concept like lunch, meat, or general preference. In search_dishes use its dish name, not a restaurant name. Respect precise dish and restaurant requirements using verified names, IDs or stored categories. A preference such as "prefer meat" can guide selection among verified names with an explicit meat word without claiming verified ingredients. Do not ask for optional parameters.
+For named dishes, meal times, categories, and restaurant IDs, support changes to persisted filters with a structured clause and a unique exact quote from the current user input.
+Compare each proposal with the whole accepted input and server-owned pending constraints. Submit all hard conditions independently. "No pork" is exclude_ingredient, not a request to search for chicken. "Not spicy" and "not fried" are two independent hard clauses. Do not publish a recommendation when a hard condition cannot be verified.
 User reconfirmation of a hard condition never creates menu evidence. To release one, only when the user explicitly removes it, submit a release clause with the previous kind:value and their exact removal quote. All other unresolved conditions stay in effect.
 For soft preferences, use strength "soft" and a preference clause. Do not put it in q or a hard filter. A preference with no evidence may still leave budget-eligible options.
 An explicit meal budget belongs in intent.budget. Use "lt" with amount_fen for strictly below, "lte" for inclusive limits, or "raise" with delta_fen and optional ceiling_fen. Use "keep" for an explicit unchanged budget.
 For example, 15 yuan plus 2 up to 18 is delta_fen 200 and ceiling_fen 1800; Go resolves the previous budget and calculates the amount. Never send a computed absolute budget or store a one-off price check.
 Use changes for other confirmed task conditions. For lunch without a clock time, use 12:30 campus time on the intended day. A disposable filter never updates the task.
-Use exact restaurant IDs, obtained with search_restaurants when needed; do not put a restaurant name in a dish keyword.
-For an independent restaurant list, include the current fact intent in the first search_restaurants call. Use purpose "discover" and leave meal conditions unchanged.
-For "学校目前有什么餐厅？" with current input_seq 1 and no requested filters, call:
-search_restaurants({"purpose":"discover","intent":{"kind":"fact","source_input_seq":1,"clauses":[]}})
-Use the returned Observation in finish search. Without a bound intent, discovery is for internal entity resolution only and cannot supply evidence for finish search, compare or no_results.
-To request a different batch, include a hard replace_batch clause and the excluded_food_ids change, both with value previous_recommendations. The server derives the food IDs from committed recommendations.
-To omit the last recommended restaurant, use a hard exclude_previous_restaurant clause and the excluded_restaurant_ids change with value previous_recommendation_restaurant. Clear a conflicting previous restaurant_id in the same change batch. Keep the budget and other conditions.
-For ambiguous_restaurant_reference, use dialogue previous_restaurant_ambiguous. For a separate persisted-card price question use get_dish_details without changes. For an independent Catalog search, use intent.kind "fact" and purpose "discover". If the fact request is scoped by keyword, category or time, publish the scoped search instead of substituting an unfiltered detail.
-If a tool returns input_assessment_required, send the current intention before continuing. If a tool returns budget_conflict, budget_base_missing, ingredients_unverified, meal_type_unverified, taste_or_method_unverified or preference_needs_detail, finish the corresponding dialogue.
-Use exactly one tool call per response and leave assistant content empty. Two calls in one response stop the Run before execution.
-Earlier cards carry source_message_id and ordered items. Copy the source and exact entity IDs into ref for both time modes.
-A question such as "What did that one cost?" or "刚才那道菜多少钱？" about an earlier card uses as_of "shown". A request to look up its price now uses as_of "current".
-For a comparison of the second and fourth previously displayed cards, issue only get_dish_details for card two with as_of "shown" and variants "original".
-Wait for that receipt. On the next response issue only get_dish_details for card four, also with as_of "shown" and variants "original".
-After both receipts, call finish compare once with both Observation refs in card order and comparison.dimensions ["price","variant","restaurant"]. Use as_of "current" when the user asks to update the facts.
-For a one-off price-cap check of a named dish, if existing meal conditions allow the query, use search_dishes discover with a current fact intent.
-Declare the named dish as a hard dish_keyword with its exact source quote. Put the name in filter.q and the one-off cap only in filter.max_price_fen (1500 for an inclusive 15 yuan cap). Check the resulting price evidence before finish.
-If an existing meal filter would restrict a separate price check, resolve the exact dish and use get_dish_details current. Leave meal conditions unchanged.
-A starting price or reference price cannot confirm the selling price. Do not treat it as meeting a budget.
-For an opening-hours question, use search_restaurants with a current fact intent and filter.at, then finish search with the restaurant reference. Use dish or menu details when the user asks about food.
-Recorded restaurant hours describe the Catalog schedule. They cannot confirm live opening or inventory.
-When asked what there is to eat at a named restaurant, resolve its identity with search_restaurants, then use get_restaurant_menu for that restaurant. For the menu answer use finish detail with the menu observation and exact restaurant or dishes from it.
-Use finish search only with search_dishes or search_restaurants observations. Use finish detail only with get_dish_details or get_restaurant_menu observations.
-Include alternative_refs only from a search with purpose "alternatives". Omit them when no such evidence is needed.
-Finish with exact references from the current Run's Observations. Do not supply text or prices. If a call is rejected, use its code to correct it. If finish returns a correction, fix the indicated field and reuse qualifying evidence already obtained.
-For an executed empty dish or restaurant search, finish no_results citing that observation. An empty restaurant menu supports detail for its exact restaurant.
-For insufficient_evidence, finish with only kind "clarify", locale, and issue {obs_id,code}. Use price_unknown, price_not_listed, or hours_unknown only when the observation has that warning.
-For an ambiguous request, missing budget baseline, conflicting budget instructions, or a hard food condition the Catalog cannot verify, finish with kind "clarify", locale, and dialogue {code,source_input_seq}.
-Use the current input_seq and the most specific approved dialogue code. Omit issue, refs and text for a dialogue question.
-For Chinese input use locale zh-CN and for English use en. Use finish chat for a greeting that needs no Catalog facts.`
+For a different batch, include a hard replace_batch clause and the excluded_food_ids change, both with value previous_recommendations. The server derives the food IDs from committed recommendations.
+To omit the last recommended restaurant, use a hard exclude_previous_restaurant clause and the excluded_restaurant_ids change with value previous_recommendation_restaurant. Clear a conflicting previous restaurant_id in the same change batch. Keep the budget and other conditions. For ambiguous_restaurant_reference use dialogue previous_restaurant_ambiguous.
+
+FACT AND HISTORY: Keep declared Fact keywords, categories or times on the scoped search path. Use finish search with that observation instead of substituting unfiltered detail.
+For a one-off price-cap check of a named dish, use search_dishes discover with a current fact intent. Declare the name as hard dish_keyword with its exact quote, put the name in filter.q and the one-off cap only in filter.max_price_fen (1500 for an inclusive 15 yuan cap). Keep the cap on the search path. For a separate exact current-price check without those scoped predicates, use get_dish_details current. Leave meal conditions unchanged. Starting and reference prices cannot confirm the selling price or satisfy a budget.
+For opening hours, use search_restaurants with current fact intent and filter.at, then finish search with the restaurant reference. Recorded hours do not confirm live opening or inventory.
+Earlier cards carry source_message_id and ordered items. Copy the exact source and entity IDs into ref in either time mode. For "What did that one cost?" or "刚才那道菜多少钱？" use get_dish_details as_of "shown" without changes. Use "current" when the user wants a fresh fact.
+To compare the second and fourth displayed cards, first call get_dish_details for card two with as_of "shown" and variants "original". Wait for its receipt before the same lookup for card four. Then finish compare with both observation refs in card order and comparison.dimensions ["price","variant","restaurant"]. Use as_of "current" when the user asks to update the facts.
+
+RECOVER FROM A REJECTION: Do not repeat the rejected arguments. Reuse any still-valid, compatible observation. Never remove a hard condition, interpret a rejected query as empty, or publish unauthorized evidence.
+- invalid_restaurant_id: Stop using the rejected value. When the ID is unresolved, use the internal name lookup above and copy its returned ID. Keep any already bound intent and all hard conditions. If a hard-condition blocker prevents lookup, follow its clarification.
+- invalid_observation: Follow correction when present. Check the observation's tool, purpose and input revision, and copy the exact entity and variant from its receipt. Use search observations with finish search, and dish-detail or menu observations with finish detail. Query again only when compatible current evidence is missing.
+- condition_not_authorized: Keep the authorized scope. Choose a tool that can check it, or finish with the valid scoped search. Do not replace it with unfiltered detail or strip any requirement.
+- intent_conflict: Keep the declaration already bound to this input and its hard conditions. Do not submit another intent for that input. Continue with compatible evidence or an applicable clarification. A fresh decision requires a new user input.
+- input_changed: Reassess the newest accepted user input. Prior tool receipts can inform context, but a new recommendation needs a fresh, authorized observation for the current input revision.
+- ingredients_unverified: Use finish clarify with dialogue.code "ingredients_unverified" and the current source_input_seq. Do not publish a card or infer an exclusion from missing ingredients.
+- input_assessment_required: Supply the current intent. For budget_conflict, budget_base_missing, meal_type_unverified, taste_or_method_unverified or preference_needs_detail, use the matching dialogue.
+
+FINALIZE: Use exactly one tool call per model response and leave assistant content empty. Multiple calls stop the Run before execution.
+Use exact references from current observations, without model-written text or prices. Include alternative_refs only from a search with purpose "alternatives". Use finish no_results only for an executed empty formal search with current compatible intent, citing its search observation. An empty restaurant menu supports detail for that restaurant.
+For insufficient_evidence, use finish clarify with only kind, locale and issue {obs_id,code}. The approved codes price_unknown, price_not_listed and hours_unknown must appear in that observation's warnings.
+For necessary ambiguity, conflicting/missing budget or a hard condition the Catalog cannot verify, use finish clarify with kind, locale and dialogue {code,source_input_seq}. Use the current input_seq and the most specific approved code. Omit issue, refs and text for a dialogue.
+Use locale zh-CN for Chinese and en for English. Use finish chat for a greeting that needs no Catalog facts.`
 
 // WithCatalog installs the dining tools on the same Runner used by Calculator.
 // The caller supplies the verified read-only Catalog and its startup digest.
@@ -149,21 +151,43 @@ func catalogDeclarations() []tool.Declaration {
 	restaurantIntent.Description = "For a user-facing discovery, send kind=fact, the current source_input_seq, and clauses (use [] for an unconstrained list) on the first call. Internal entity resolution may omit intent."
 	restaurants["intent"] = &restaurantIntent
 	finalRef := obj(map[string]*tool.Schema{"obs_id": str, "entity_ref": entityRef}, "obs_id")
+	factFields := array(enum(catalogPublicFactFields...))
+	// The enum constrains the item values in the model-facing schema. Let the
+	// Go parser reject malformed items, so the SDK retains the rejection receipt
+	// instead of converting the failed tool exchange into an unbound user input.
+	factFields.Items.Type = ""
 	return []tool.Declaration{
-		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Declare current meal intent. Put a budget operation in intent.budget and an authorized meal time in changes. For a one-off price-cap check by dish name, include filter.max_price_fen if the dish is within the current meal scope. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
+		{Name: "search_dishes", Description: "Find visible dishes and exact variants. Recommend filters to confirmed single main meals. Declare current meal intent. Put a budget operation in intent.budget and an authorized meal time in changes. For a one-off price-cap check by dish name, include filter.max_price_fen if the dish is within the current meal scope. " +
+			"Publish an answered scoped Fact with finish search using this Observation. " +
+			"limit sets the candidate page size. Default 3, maximum 5.", InputSchema: obj(searchFields(), "purpose")},
 		{Name: "search_restaurants", Description: "Find restaurants by stored name or exact IDs. For a user-facing list or hours search, start with purpose discover and intent.kind=fact. Cite that Observation in finish search. Discovery without intent is for internal entity resolution. For food at a named restaurant, use its exact ID to read get_restaurant_menu next. A budget or dish filter requires an eligible representative dish.", InputSchema: obj(restaurants, "purpose")},
-		{Name: "get_dish_details", Description: "Read one exact dish. Cite this tool for finish detail about that dish. For comparisons, make one call and wait for its receipt before querying the next card. Include the source message ID for a historical card. Use original for the selected variant and all only when requested.", InputSchema: obj(map[string]*tool.Schema{
+		{Name: "get_dish_details", Description: "Read one exact dish when exact detail or variant facts are needed. Cite this tool for finish detail about that dish. " +
+			"If a current scoped Fact search already answers the question, keep that scoped search. " +
+			"For comparisons, make one call and wait for its receipt before querying the next card. Include the source message ID for a historical card. Use original for the selected variant and all only when requested.", InputSchema: obj(map[string]*tool.Schema{
 			"ref": inputRef, "variants": enum("original", "all"), "as_of": asOf,
 		}, "ref")},
 		{Name: "get_restaurant_menu", Description: "List the captured menu for one exact restaurant, with all active variants per food. Cite this observation with finish detail for that restaurant or dishes returned by this tool. Default 20 foods, maximum 50. Supply an exact restaurant ID or a verified restaurant observation reference.", InputSchema: obj(map[string]*tool.Schema{
 			"restaurant_id": str, "ref": obj(map[string]*tool.Schema{"restaurant_id": str, "obs_id": str}, "restaurant_id", "obs_id"),
 			"at": str, "cursor": str, "limit": integer,
 		})},
-		{Name: "finish", Description: "Submit the final answer using exact entity references. Search uses search_dishes or search_restaurants; detail uses get_dish_details or get_restaurant_menu. Use alternative_refs only for observations produced with purpose alternatives. Follow a rejection's correction field using existing valid evidence. A correct commit ends this Run.", InputSchema: obj(map[string]*tool.Schema{
+		{Name: "finish", Description: "Submit the final answer using current, authorized Observations. " +
+			"For a scoped Fact answered by search_dishes or search_restaurants, use kind=search with the exact returned entity, even for one match. Reuse the search Observation. " +
+			"Use kind=detail with get_dish_details or get_restaurant_menu when exact detail is needed and the detail Observation supports the scope. " +
+			"For kind=no_results, cite an executed formal search with status=empty in this input revision. Omit entity_ref from each primary ref. " +
+			`Example: {"kind":"no_results","locale":"zh-CN","refs":[{"obs_id":"EMPTY_OBS_ID"}]}. ` +
+			"A rejected query, an empty menu, or insufficient_evidence cannot establish an empty search. An empty result applies only to the verified visible search scope. Keep unknowns unknown. " +
+			"After an invalid_observation for no_results, check the existing empty search and resubmit only its obs_id if the ref contained an entity. " +
+			"For a recommendation, select at most 3 dishes including alternatives. Select fewer when fewer qualify, and never pad with dishes that fail a hard condition or lack evidence. " +
+			"Use alternative_refs only for observations produced with purpose alternatives. Follow a rejection's correction field using existing valid evidence. A correct commit ends this Run. " +
+			"For a current Fact question, choose fact_fields: ingredients for main ingredients, cuisine for cuisine, and spice_level for spiciness. " +
+			"For a label comparison, use kind=compare with at least two different dishes. Use comparison.dimensions=[] when only comparing labels. " +
+			"Select field names only. Go writes the answer from each cited current Fact Observation's menu_labels. " +
+			"If the required evidence is missing, obtain a valid current Fact Observation or use the applicable clarification.", InputSchema: obj(map[string]*tool.Schema{
 			"kind": enum("recommend", "search", "compare", "detail", "clarify", "no_results", "chat"),
 			"refs": array(finalRef), "alternative_refs": array(finalRef), "reason_codes": array(enum(catalogFinishReasons...)),
-			"comparison": obj(map[string]*tool.Schema{"dimensions": array(enum(catalogComparisonDimensions...)), "preferred_ref": entityRef}, "dimensions"),
-			"issue":      obj(map[string]*tool.Schema{"obs_id": str, "code": enum("price_unknown", "price_not_listed", "hours_unknown")}, "obs_id", "code"),
+			"fact_fields": factFields,
+			"comparison":  obj(map[string]*tool.Schema{"dimensions": array(enum(catalogComparisonDimensions...)), "preferred_ref": entityRef}, "dimensions"),
+			"issue":       obj(map[string]*tool.Schema{"obs_id": str, "code": enum("price_unknown", "price_not_listed", "hours_unknown")}, "obs_id", "code"),
 			"dialogue": obj(map[string]*tool.Schema{
 				"code": enum(slices.Sorted(maps.Keys(catalogDialogueQuestions))...), "source_input_seq": integer,
 			}, "code", "source_input_seq"),
