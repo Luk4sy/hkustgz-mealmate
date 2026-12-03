@@ -4,7 +4,8 @@ import type { UserMessage } from '../contracts/agent.ts'
 import { useI18n } from '../i18n/I18n.tsx'
 import { useAgent } from '../state/AgentProvider.tsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/common/Bits.tsx'
-import { AgentMark, Icon } from '../components/common/Icon.tsx'
+import { Mascot } from '../components/common/BrandArt.tsx'
+import { Icon } from '../components/common/Icon.tsx'
 import { Composer } from '../components/agent/Composer.tsx'
 import { ConditionBar } from '../components/agent/ConditionBar.tsx'
 import { MessageStream } from '../components/agent/MessageStream.tsx'
@@ -91,7 +92,7 @@ export function AgentPage({ conversationId }: { conversationId: string | null })
     return (
       <div className="page agent-page is-empty">
         <div className="agent-empty">
-          <AgentMark size={44} />
+          <Mascot width={168} className="agent-empty-mascot" />
           <h1 className="agent-empty-title">{t('agent.emptyTitle')}</h1>
           <p className="agent-empty-lead">{t('agent.emptyLead')}</p>
           <div className="agent-empty-composer">

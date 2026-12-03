@@ -5,6 +5,7 @@ import { useAgent } from '../../state/AgentProvider.tsx'
 import { useI18n } from '../../i18n/I18n.tsx'
 import { DemoBadge, OpeningBadge, Price } from '../common/Bits.tsx'
 import { Icon } from '../common/Icon.tsx'
+import { RestaurantLogo } from '../catalog/RestaurantLogo.tsx'
 import { AddToChatButton, MatchList } from './DishCard.tsx'
 
 export function RestaurantRow({ item, rank }: { item: RestaurantRecommendation; rank: number }): React.JSX.Element {
@@ -18,6 +19,7 @@ export function RestaurantRow({ item, rank }: { item: RestaurantRecommendation; 
       <span className="restaurant-rank" aria-hidden="true">{rank}</span>
       <div className="restaurant-main">
         <header className="restaurant-head">
+          <RestaurantLogo restaurantId={r.id} size="sm" />
           <h3 id={titleId} className="restaurant-name">{adapter.mode === 'demo' ? <a href={href({ name: 'restaurant', id: r.id })}>{r.name}</a> : r.name}</h3>
           <DemoBadge show={r.demo} />
           <OpeningBadge status={r.openingStatus} hours={r.hours} scheduled={scheduled} />

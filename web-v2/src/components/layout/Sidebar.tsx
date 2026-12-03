@@ -3,7 +3,8 @@ import { href } from '../../app/routes.ts'
 import type { Route } from '../../app/routes.ts'
 import { useI18n } from '../../i18n/I18n.tsx'
 import { useAgent } from '../../state/AgentProvider.tsx'
-import { AgentMark, Icon } from '../common/Icon.tsx'
+import logoUrl from '../../assets/brand/mealmate-logo-sm.png'
+import { Icon } from '../common/Icon.tsx'
 import type { IconName } from '../common/Icon.tsx'
 
 function NavLink({ to, icon, label, active, onNavigate }: {
@@ -30,11 +31,8 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () =>
   return (
     <div className="sidebar-inner">
       <a className="brand" href={href({ name: 'home' })} onClick={onNavigate}>
-        <AgentMark size={30} />
-        <span className="brand-text">
-          <span className="brand-name">{t('app.name')}</span>
-          <span className="brand-tagline">{t('app.tagline')}</span>
-        </span>
+        <img className="brand-logo" src={logoUrl} alt={t('app.name')} width={84} height={84} />
+        <span className="brand-tagline">{t('app.tagline')}</span>
       </a>
 
       <a className="new-chat" href={href({ name: 'agent', conversationId: null })} onClick={onNavigate}>

@@ -57,7 +57,7 @@ export function AppShell({ routeState, children }: { routeState: RouteState; chi
         <button type="button" className="icon-btn" onClick={() => setOpen(true)} aria-label={t('nav.openMenu')} aria-expanded={open} aria-controls="sidebar">
           <Icon name="menu" />
         </button>
-        <span className="topbar-brand"><AgentMark size={24} /> {t('app.name')}</span>
+        <a className="topbar-brand" href="#/"><AgentMark size={30} /> {t('app.name')}</a>
       </header>
       <aside className="sidebar" id="sidebar" aria-label={t('nav.primary')}>
         <button type="button" className="icon-btn drawer-close" onClick={() => setOpen(false)} aria-label={t('nav.closeMenu')}>

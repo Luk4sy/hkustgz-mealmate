@@ -5,6 +5,7 @@ import { ApiError, NetworkError, ProtocolError } from '../../services/http.ts'
 import { useI18n } from '../../i18n/I18n.tsx'
 import type { Translate } from '../../i18n/I18n.tsx'
 import type { MessageKey } from '../../i18n/messages.ts'
+import { SproutBowl } from './BrandArt.tsx'
 import { Icon } from './Icon.tsx'
 
 /** Two-decimal yuan. `null` is unknown and is never shown as zero. */
@@ -66,7 +67,8 @@ export function OpeningBadge({ status, hours, scheduled = false }: {
   )
 }
 
-const TINTS = ['#efe9e1', '#e7ece6', '#e9e8ef', '#efe6e6', '#e5ebee', '#eeebe0']
+// Warm placeholder tints from the brand palette (cream, leaf, gold, coral).
+const TINTS = ['#f7ecdc', '#eff2df', '#fbf0d6', '#fbe6df', '#f3eadf', '#f1efe0']
 
 function tintFor(seed: string): string {
   let hash = 0
@@ -134,6 +136,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function EmptyState({ title, children }: { title: string; children?: React.ReactNode }): React.JSX.Element {
   return (
     <div className="state state-empty">
+      <SproutBowl size={56} />
       <p className="state-title">{title}</p>
       {children}
     </div>

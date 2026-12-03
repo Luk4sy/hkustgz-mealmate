@@ -10,6 +10,7 @@ import { useLoad } from '../state/useLoad.ts'
 import { usePagedList, type PagedLoad } from '../state/usePagedList.ts'
 import { catalogErrorText, DemoBadge, EmptyState, ErrorState, LoadingState, OpeningBadge, Price, SkeletonRows } from '../components/common/Bits.tsx'
 import { locationText, PagerFooter } from '../components/catalog/CatalogBits.tsx'
+import { RestaurantLogo } from '../components/catalog/RestaurantLogo.tsx'
 import { Icon } from '../components/common/Icon.tsx'
 import { EntityActions } from '../components/catalog/EntityActions.tsx'
 import { AddToChatButton } from '../components/recommendation/DishCard.tsx'
@@ -122,8 +123,9 @@ export function RestaurantPage({ id }: { id: string }): React.JSX.Element {
     <div className="page detail-page">
       <BackLink />
       <header className="detail-header">
+        <RestaurantLogo restaurantId={r.id} size="lg" />
         <div className="detail-heading">
-          <p className="eyebrow-plain"><Icon name="store" size={14} /> {r.categories.length ? r.categories.join(' / ') : (location ?? t('card.areaUnknown'))}</p>
+          <p className="eyebrow-plain">{r.categories.length ? r.categories.join(' / ') : (location ?? t('card.areaUnknown'))}</p>
           <h1 className="detail-title">{r.name} <DemoBadge show={r.demo} /></h1>
           <div className="detail-sub">
             <OpeningBadge status={r.openingStatus} hours={scheduled ? null : r.hours} scheduled={scheduled} />

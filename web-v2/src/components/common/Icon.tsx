@@ -1,3 +1,5 @@
+import agentIconUrl from '../../assets/brand/mealmate-icon.png'
+
 const PATHS = {
   menu: 'M4 7h16M4 12h16M4 17h11',
   search: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM20 20l-4-4',
@@ -54,13 +56,11 @@ export function Icon({ name, size = 18, className }: { name: IconName; size?: nu
 }
 
 /** The assistant's mark: a bowl with a spark. */
+/** The assistant's avatar: the MealMate character's head, from the brand logo. */
 export function AgentMark({ size = 28 }: { size?: number }): React.JSX.Element {
   return (
     <span className="agent-mark" style={{ width: size, height: size }} aria-hidden="true">
-      <svg viewBox="0 0 32 32" width={size * 0.64} height={size * 0.64} fill="none">
-        <path d="M5 15h22a11 11 0 0 1-22 0z" fill="currentColor" opacity=".9" />
-        <path d="M21 3.5l1.1 2.9 2.9 1.1-2.9 1.1L21 11.5l-1.1-2.9L17 7.5l2.9-1.1z" fill="var(--spark)" />
-      </svg>
+      <img src={agentIconUrl} alt="" width={size} height={size} decoding="async" />
     </span>
   )
 }

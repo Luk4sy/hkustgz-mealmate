@@ -13,6 +13,7 @@ import { useLoad } from '../state/useLoad.ts'
 import { usePagedList } from '../state/usePagedList.ts'
 import { catalogErrorText, DemoBadge, DishThumb, EmptyState, ErrorState, OpeningBadge, Price } from '../components/common/Bits.tsx'
 import { locationText, PagerFooter } from '../components/catalog/CatalogBits.tsx'
+import { RestaurantLogo } from '../components/catalog/RestaurantLogo.tsx'
 import { Icon } from '../components/common/Icon.tsx'
 import { AddToChatButton } from '../components/recommendation/DishCard.tsx'
 
@@ -33,7 +34,7 @@ function RestaurantCard({ r, scheduled }: { r: Restaurant; scheduled: boolean })
     <li className="r-card">
       <a className="r-card-link" href={href({ name: 'restaurant', id: r.id })}>
         <span className="r-card-head">
-          <span className="r-card-icon" aria-hidden="true"><Icon name="store" size={20} /></span>
+          <RestaurantLogo restaurantId={r.id} />
           <span className="r-card-title">{r.name} <DemoBadge show={r.demo} /></span>
         </span>
         <span className="r-card-place">

@@ -20,6 +20,10 @@ test('the app renders Home with the demo banner and no backend', async (t) => {
   const html = renderToString(createElement(App, { adapter }))
   assert.match(html, /今天吃什么，交给我来想。|Let(&#x27;|')s figure out what to eat\./)
   assert.match(html, /演示数据|Demo data|餐厅、菜品和价格均为虚构示例|Restaurants, dishes and prices are fictional/)
+  // Sidebar: the full logo (web-size copy); mobile top bar: the character icon.
+  assert.equal(html.match(/<img[^>]*\/brand\/mealmate-logo-sm\.png/g)?.length, 1)
+  assert.match(html, /<a class="topbar-brand" href="#\/"><span class="agent-mark"[^>]*><img[^>]*\/brand\/mealmate-icon\.png/)
+  assert.match(html, /<a class="brand" href="#\/"><img[^>]*alt="MealMate"/)
 })
 
 test('HTTP restaurant cards label Catalog evaluations as scheduled hours', async (t) => {
@@ -52,4 +56,35 @@ test('HTTP restaurant cards label Catalog evaluations as scheduled hours', async
     createElement(AgentProvider, { adapter: createHttpAdapter({ storage: null }) }, row)))
   assert.match(html, /营业状态未知/)
   assert.doesNotMatch(html, /营业时间未收录/)
+})
+
+test('restaurant results render the logo for the stable restaurant ID only', async (t) => {
+  const vite = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    esbuild: { jsx: 'automatic' },
+  })
+  t.after(() => vite.close())
+  const { RestaurantRow } = await vite.ssrLoadModule('/src/components/recommendation/RestaurantList.tsx')
+  const { AgentProvider } = await vite.ssrLoadModule('/src/state/AgentProvider.tsx')
+  const { I18nProvider } = await vite.ssrLoadModule('/src/i18n/I18n.tsx')
+  const { createHttpAdapter } = await vite.ssrLoadModule('/src/adapters/http/index.ts')
+  const adapter = createHttpAdapter({ storage: null })
+
+  function result(id: string, name: string): string {
+    const row = createElement(RestaurantRow, { rank: 1, item: {
+      restaurant: { id, name, area: null, address: null, categories: [], openingStatus: 'unknown', hours: null, demo: false },
+      reason: null, highlights: [], matches: [],
+    } })
+    return renderToString(createElement(I18nProvider, { initial: 'zh' }, createElement(AgentProvider, { adapter }, row)))
+  }
+
+  const known = result('REST_XLJ_001', '小栗家饮品店')
+  assert.match(known, /<img[^>]*restaurant-logos\/REST_XLJ_001\.jpg[^>]*alt=""/)
+  const lanzhou = result('REST_LZLM_001', '香港科技大学兰州拉面（1B）')
+  assert.match(lanzhou, /<img[^>]*restaurant-logos\/REST_LZLM_001\.png[^>]*alt=""/)
+  const unknown = result('REST_UNLISTED_001', '小栗家饮品屋')
+  assert.match(unknown, /class="restaurant-logo[^>]*><svg/)
+  assert.doesNotMatch(unknown, /<img/)
 })

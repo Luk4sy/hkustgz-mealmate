@@ -3,7 +3,8 @@ import { exploreRoute, href, navigate } from '../app/routes.ts'
 import { useI18n } from '../i18n/I18n.tsx'
 import { useAgent } from '../state/AgentProvider.tsx'
 import { ErrorState } from '../components/common/Bits.tsx'
-import { AgentMark, Icon } from '../components/common/Icon.tsx'
+import { Mascot, Sparkle } from '../components/common/BrandArt.tsx'
+import { Icon } from '../components/common/Icon.tsx'
 import { Composer } from '../components/agent/Composer.tsx'
 
 const SUGGESTIONS = ['home.s1', 'home.s2', 'home.s3'] as const
@@ -41,32 +42,35 @@ export function HomePage(): React.JSX.Element {
   return (
     <div className="page home-page">
       <section className="hero" aria-labelledby="home-title">
-        <p className="eyebrow"><AgentMark size={22} /> {t('home.eyebrow')}</p>
-        <h1 id="home-title" className="hero-title">{t('home.title')}</h1>
-        <p className="hero-lead">{t('home.lead')}</p>
-        <div className="hero-composer">
-          <Composer
-            variant="hero"
-            value={draft}
-            onChange={setDraft}
-            onSubmit={() => { void start(draft) }}
-            placeholder={t('home.placeholder')}
-            context={state.draftContext}
-            onRemoveContext={actions.removeContext}
-            disabled={starting}
-            autoFocus
-          />
-          {starting ? <p className="hero-status" role="status">{t('home.starting')}</p> : null}
-          {error ? <ErrorState message={error} /> : null}
-        </div>
-        <div className="hero-try">
-          <span className="mini-label">{t('home.try')}</span>
-          <div className="suggestions">
-            {SUGGESTIONS.map(key => (
-              <button key={key} type="button" className="suggestion" disabled={starting} onClick={() => { void start(t(key)) }}>
-                {t(key)}
-              </button>
-            ))}
+        <div className="hero-art" aria-hidden="true"><Mascot width={280} /></div>
+        <div className="hero-copy">
+          <p className="eyebrow"><Sparkle size={16} /> {t('home.eyebrow')}</p>
+          <h1 id="home-title" className="hero-title">{t('home.title')}</h1>
+          <p className="hero-lead">{t('home.lead')}</p>
+          <div className="hero-composer">
+            <Composer
+              variant="hero"
+              value={draft}
+              onChange={setDraft}
+              onSubmit={() => { void start(draft) }}
+              placeholder={t('home.placeholder')}
+              context={state.draftContext}
+              onRemoveContext={actions.removeContext}
+              disabled={starting}
+              autoFocus
+            />
+            {starting ? <p className="hero-status" role="status">{t('home.starting')}</p> : null}
+            {error ? <ErrorState message={error} /> : null}
+          </div>
+          <div className="hero-try">
+            <span className="mini-label">{t('home.try')}</span>
+            <div className="suggestions">
+              {SUGGESTIONS.map(key => (
+                <button key={key} type="button" className="suggestion" disabled={starting} onClick={() => { void start(t(key)) }}>
+                  {t(key)}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </section>
