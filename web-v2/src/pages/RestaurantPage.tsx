@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { canGoBackInApp, lastExploreRoute } from '../app/history.ts'
 import { href } from '../app/routes.ts'
 import type { Dish, Locale, Restaurant } from '../contracts/domain.ts'
 import { scheduleText } from '../features/schedule.ts'
@@ -16,8 +17,10 @@ import { AddToChatButton } from '../components/recommendation/DishCard.tsx'
 export function BackLink(): React.JSX.Element {
   const { t } = useI18n()
   return (
-    <a className="back-link" href={href({ name: 'explore', tab: 'restaurants', q: '', category: null })} onClick={(e) => {
-      if (globalThis.history.length > 1) { e.preventDefault(); globalThis.history.back() }
+    <a className="back-link" href={href(lastExploreRoute())} onClick={(e) => {
+      // Back to the page the user came from (list, filters and scroll intact);
+      // opened directly, fall back to the last Explore list of this session.
+      if (canGoBackInApp()) { e.preventDefault(); globalThis.history.back() }
     }}>
       <Icon name="back" size={15} /> {t('detail.back')}
     </a>

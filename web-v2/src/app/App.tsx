@@ -16,13 +16,14 @@ import { RestaurantPage } from '../pages/RestaurantPage.tsx'
 import { useRoute } from './useRoute.ts'
 
 function Pages(): React.JSX.Element {
-  const route = useRoute()
+  const routeState = useRoute()
+  const { route } = routeState
   const { t } = useI18n()
   let page: React.JSX.Element
   switch (route.name) {
     case 'home': page = <HomePage />; break
     case 'agent': page = <AgentPage key={route.conversationId ?? 'new'} conversationId={route.conversationId} />; break
-    case 'explore': page = <ExplorePage tab={route.tab} q={route.q} category={route.category} />; break
+    case 'explore': page = <ExplorePage query={route} />; break
     case 'restaurant': page = <RestaurantPage key={route.id} id={route.id} />; break
     case 'dish': page = <DishPage key={route.id} id={route.id} variantId={route.variantId ?? null} />; break
     case 'profile': page = <ProfilePage />; break
@@ -33,7 +34,7 @@ function Pages(): React.JSX.Element {
         </div>
       )
   }
-  return <AppShell route={route}>{page}</AppShell>
+  return <AppShell routeState={routeState}>{page}</AppShell>
 }
 
 /**

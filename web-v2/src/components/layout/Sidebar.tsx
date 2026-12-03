@@ -1,3 +1,4 @@
+import { lastExploreRoute } from '../../app/history.ts'
 import { href } from '../../app/routes.ts'
 import type { Route } from '../../app/routes.ts'
 import { useI18n } from '../../i18n/I18n.tsx'
@@ -45,7 +46,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () =>
         <NavLink to={{ name: 'home' }} icon="home" label={t('nav.home')} active={route.name === 'home'} onNavigate={onNavigate} />
         <NavLink to={{ name: 'agent', conversationId: activeId }} icon="sparkle" label={t('nav.agent')} active={route.name === 'agent'} onNavigate={onNavigate} />
         <NavLink
-          to={{ name: 'explore', tab: 'restaurants', q: '', category: null }}
+          to={lastExploreRoute()}
           icon="compass"
           label={t('nav.explore')}
           active={route.name === 'explore' || route.name === 'restaurant' || route.name === 'dish'}

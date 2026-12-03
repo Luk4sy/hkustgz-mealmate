@@ -60,5 +60,6 @@
   --sidebar-w: 264px;
   --thread-w: 820px;
   --page-w: 1080px;
+  --page-wide-w: 1240px;
   --ease: cubic-bezier(.2, .7, .2, 1);
 }

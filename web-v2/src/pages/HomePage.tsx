@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { href, navigate } from '../app/routes.ts'
+import { exploreRoute, href, navigate } from '../app/routes.ts'
 import { useI18n } from '../i18n/I18n.tsx'
 import { useAgent } from '../state/AgentProvider.tsx'
 import { ErrorState } from '../components/common/Bits.tsx'
@@ -74,7 +74,7 @@ export function HomePage(): React.JSX.Element {
       <section className="discover" aria-labelledby="discover-title">
         <h2 id="discover-title" className="section-title">{t('home.browse')}</h2>
         <div className="discover-grid">
-          <a className="discover-card" href={href({ name: 'explore', tab: 'restaurants', q: '', category: null })}>
+          <a className="discover-card" href={href(exploreRoute())}>
             <Icon name="store" size={20} />
             <span className="discover-text">
               <span className="discover-name">{t('home.browseRestaurants')}</span>
@@ -82,7 +82,7 @@ export function HomePage(): React.JSX.Element {
             </span>
             <Icon name="chevron" size={16} className="discover-arrow" />
           </a>
-          <a className="discover-card" href={href({ name: 'explore', tab: 'dishes', q: '', category: null })}>
+          <a className="discover-card" href={href(exploreRoute({ tab: 'dishes' }))}>
             <Icon name="bowl" size={20} />
             <span className="discover-text">
               <span className="discover-name">{t('home.browseDishes')}</span>
@@ -96,7 +96,7 @@ export function HomePage(): React.JSX.Element {
             <span className="mini-label">{t('home.categories')}</span>
             <ul className="category-list">
               {categories.slice(0, 10).map(c => (
-                <li key={c}><a className="category" href={href({ name: 'explore', tab: 'dishes', q: '', category: c })}>{c}</a></li>
+                <li key={c}><a className="category" href={href(exploreRoute({ tab: 'dishes', category: c }))}>{c}</a></li>
               ))}
             </ul>
           </div>

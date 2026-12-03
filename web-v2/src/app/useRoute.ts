@@ -1,13 +1,28 @@
 import { useEffect, useState } from 'react'
-import { parseRoute } from './routes.ts'
+import { initHistory, recordHashChange, type HistoryMove } from './history.ts'
+import { parseRoute, REPLACE_EVENT } from './routes.ts'
 import type { Route } from './routes.ts'
 
-export function useRoute(): Route {
-  const [route, setRoute] = useState<Route>(() => parseRoute(globalThis.location?.hash ?? ''))
+export interface RouteState {
+  route: Route
+  /** How the current route was reached; `initial` for the first render or a reload. */
+  move: HistoryMove | 'initial'
+}
+
+export function useRoute(): RouteState {
+  const [state, setState] = useState<RouteState>(() => {
+    initHistory()
+    return { route: parseRoute(globalThis.location?.hash ?? ''), move: 'initial' }
+  })
   useEffect(() => {
-    const onChange = () => setRoute(parseRoute(globalThis.location.hash))
-    globalThis.addEventListener('hashchange', onChange)
-    return () => globalThis.removeEventListener('hashchange', onChange)
+    const onHash = () => setState({ route: parseRoute(globalThis.location.hash), move: recordHashChange(false) })
+    const onReplace = () => setState({ route: parseRoute(globalThis.location.hash), move: recordHashChange(true) })
+    globalThis.addEventListener('hashchange', onHash)
+    globalThis.addEventListener(REPLACE_EVENT, onReplace)
+    return () => {
+      globalThis.removeEventListener('hashchange', onHash)
+      globalThis.removeEventListener(REPLACE_EVENT, onReplace)
+    }
   }, [])
-  return route
+  return state
 }
