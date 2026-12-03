@@ -17,7 +17,7 @@
 | 部分 | 用途 | 当前实现 |
 | --- | --- | --- |
 | `agent` | 会话列表、读取会话、新建、删除、发送消息（流式事件）、取消运行 | 演示实现 [demo/agent.ts](../src/adapters/demo/agent.ts)，HTTP 会话和 Run 实现 [http/v2Agent.ts](../src/adapters/http/v2Agent.ts) |
-| `catalog` | 餐厅/菜品检索、分类、区域、餐厅详情与菜单、菜品详情。**不得调用 LLM** | 演示实现 [src/adapters/demo/catalog.ts](../src/adapters/demo/catalog.ts) |
+| `catalog` | 餐厅/菜品检索（游标分页）、餐厅详情、分页菜单、菜品详情。**不得调用 LLM** | 演示实现 [demo/catalog.ts](../src/adapters/demo/catalog.ts)，HTTP 实现 [http/catalog.ts](../src/adapters/http/catalog.ts)（Phase 3 Catalog） |
 | `profile` | 账号、口味偏好、忌口、界面语言 | 演示实现 [src/adapters/demo/index.ts](../src/adapters/demo/index.ts) |
 
 适配器由 [src/app/App.tsx](../src/app/App.tsx) 的 `createAdapter` 选择：
@@ -173,3 +173,17 @@ V1 兼容映射见 [legacy.ts](../src/adapters/http/legacy.ts)。下面列出完
 - 营业时间只展示 `parse_status: "parsed"`、星期为 1–7、开始与结束分钟都有值且不相等的行，例如「每天 08:00–21:00」；`closed_weekdays` 显示为「周三休息」。状态文字是「按收录时段营业/休息」，不表示实时营业。见 [src/features/schedule.ts](../src/features/schedule.ts)。
 - 菜单分页按菜品计数，界面显示「已显示 n / total」和「加载更多」。按原始分类分组，`null` 分类显示为「未分类」。没有有效规格的菜显示「价格未知」。
 - 餐厅返回 404 时显示「找不到这条记录」。菜单加载失败只影响菜单区域，可以单独重试。
+
+### 6.3 菜品详情（已接入）
+
+- `getDish(id)` 用精确的 `food_id` 调用 `GET /api/v2/catalog/dishes/{food_id}`，再用返回的 `restaurant_id` 读取所属餐厅（带 `at`），用来显示地址和营业时间。餐厅读取失败不影响菜品显示；菜品返回 404（不存在、已下架、待审核或所属餐厅已停用）时显示「找不到这条记录」。
+- 规格表逐行显示每个规格自己的 `variant_label`、`price_fen`、`price_basis`。Catalog 不核实库存，所以 HTTP 模式不显示「供应」列，改为显示说明。
+- 顶部价格：路由带 `?variant={variant_id}` 且这个规格仍在当前详情中时，显示该规格的价格并高亮该行；否则使用摘要价格（`price_fen`、`price_basis`、`price_variant_id`）。规格已经不存在时不预选，也不报错。「加入对话」会带上已选规格的 `variantId`。
+- `menu_labels`：`recorded` 显示原值，`unknown` 显示「未收录」，`not_applicable` 显示「不适用」。主要食材附带说明：没有记录不代表不含某种食材或过敏原。
+- 聊天历史中的卡片保持发布时的内容，不会用目录详情覆盖。HTTP 模式下聊天卡片暂时没有链接到详情页；要链接时使用 `#/dishes/{food_id}?variant={variant_id}`。
+
+### 6.4 未接入或未验证
+
+- 没有分类、区域、菜系的列表接口：HTTP 模式不显示分类快捷入口，也没有菜系筛选和 `location` 地址文本筛选的界面。
+- 没有餐厅简介和价格区间；`meal_role`、`item_type`、`serving_scope` 不展示。
+- 以上行为只在单元测试和按契约编写的本地桩服务中验证过；还需要在本机连接真实的 Phase 3 服务（8093）验收。

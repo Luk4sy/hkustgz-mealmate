@@ -9,7 +9,8 @@ export type Route =
   | { name: 'agent'; conversationId: string | null }
   | { name: 'explore'; tab: ExploreTab; q: string; category: string | null }
   | { name: 'restaurant'; id: string }
-  | { name: 'dish'; id: string }
+  /** `variantId` preselects a specification when it still exists in the current detail. */
+  | { name: 'dish'; id: string; variantId?: string }
   | { name: 'profile' }
   | { name: 'notFound' }
 
@@ -34,7 +35,8 @@ export function parseRoute(hash: string): Route {
     case 'restaurants':
       return id ? { name: 'restaurant', id } : { name: 'notFound' }
     case 'dishes':
-      return id ? { name: 'dish', id } : { name: 'notFound' }
+      if (!id) return { name: 'notFound' }
+      return params.get('variant') ? { name: 'dish', id, variantId: params.get('variant') as string } : { name: 'dish', id }
     case 'profile':
       return id ? { name: 'notFound' } : { name: 'profile' }
     default:
@@ -59,7 +61,7 @@ export function href(route: Route): string {
     case 'restaurant':
       return `#/restaurants/${encodeURIComponent(route.id)}`
     case 'dish':
-      return `#/dishes/${encodeURIComponent(route.id)}`
+      return `#/dishes/${encodeURIComponent(route.id)}${route.variantId ? `?${new URLSearchParams({ variant: route.variantId })}` : ''}`
     case 'profile':
       return '#/profile'
     case 'notFound':

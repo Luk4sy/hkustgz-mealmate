@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHttpAdapter } from './index.ts'
-import { dishSearchPath, mapCatalogDish, mapCatalogRestaurant, mapPage, menuPath, restaurantPath, restaurantSearchPath } from './catalog.ts'
+import { dishPath, dishSearchPath, mapCatalogDish, mapCatalogDishDetail, mapCatalogRestaurant, mapPage, menuPath, restaurantPath, restaurantSearchPath } from './catalog.ts'
 
 const sha = '59f769b0c8591426d04bcfcd8b032f948260e1ae7d71a75799d08d3435dd706a'
 
@@ -169,4 +169,53 @@ test('restaurant detail and menu load independently; a missing restaurant is Not
   assert.equal(menu.items[0].price, null)
   await assert.rejects(catalog.getRestaurant('GONE', null), { name: 'NotFoundError' })
   assert.deepEqual(urls.slice(0, 2).sort(), ['/api/v2/catalog/restaurants/REST_SX_001', '/api/v2/catalog/restaurants/REST_SX_001/menu'])
+})
+
+const detail = {
+  ...dish,
+  menu_labels: {
+    cuisine: { status: 'recorded', value: '泰式料理' },
+    ingredients: { status: 'recorded', value: '猪肉、打抛叶、米饭' },
+    spice_level: { status: 'recorded', value: '辣' },
+  },
+}
+
+test('dish detail keeps verified labels and their unknown / not-applicable states', () => {
+  assert.deepEqual(mapCatalogDishDetail(detail).labels, {
+    cuisine: { status: 'recorded', value: '泰式料理' },
+    ingredients: { status: 'recorded', value: '猪肉、打抛叶、米饭' },
+    spiceLevel: { status: 'recorded', value: '辣' },
+  })
+  const unknown = mapCatalogDishDetail({ ...detail, menu_labels: {
+    cuisine: { status: 'unknown', value: null }, ingredients: { status: 'unknown', value: null }, spice_level: { status: 'not_applicable', value: null },
+  } })
+  assert.deepEqual(unknown.labels?.spiceLevel, { status: 'not_applicable', value: null })
+  assert.deepEqual(unknown.labels?.ingredients, { status: 'unknown', value: null })
+  assert.throws(() => mapCatalogDishDetail({ ...detail, menu_labels: { ...detail.menu_labels, cuisine: { status: 'unknown', value: '泰式' } } }), { name: 'ProtocolError' })
+  assert.throws(() => mapCatalogDishDetail({ ...detail, menu_labels: { ...detail.menu_labels, cuisine: { status: 'recorded', value: '' } } }), { name: 'ProtocolError' })
+  assert.throws(() => mapCatalogDishDetail(dish), { name: 'ProtocolError' })
+})
+
+test('dish detail uses the exact food_id, then its restaurant; a failed restaurant does not hide the dish', async () => {
+  let restaurantStatus = 200
+  const { urls, fetchImpl } = recordingFetch((url) => {
+    if (url.startsWith('/api/v2/catalog/dishes/F_GT_014')) return jsonResponse(200, detail)
+    if (url.startsWith('/api/v2/catalog/restaurants/REST_GT_001')) {
+      return restaurantStatus === 200 ? jsonResponse(200, { ...restaurant, restaurant_id: 'REST_GT_001', name: '光塔餐厅', hours_state: 'open' })
+        : jsonResponse(503, { code: 'catalog_unavailable', message: 'down', retryable: true })
+    }
+    return jsonResponse(404, { code: 'not_found', message: 'Catalog resource not found', retryable: false })
+  })
+  const catalog = createHttpAdapter({ fetchImpl, storage: null }).catalog
+  const found = await catalog.getDish('F_GT_014')
+  assert.equal(found.dish.id, 'F_GT_014')
+  assert.equal(found.restaurant?.openingStatus, 'open')
+  assert.equal(urls[0], '/api/v2/catalog/dishes/F_GT_014')
+  assert.match(urls[1], /^\/api\/v2\/catalog\/restaurants\/REST_GT_001\?at=/)
+  restaurantStatus = 503
+  const partial = await catalog.getDish('F_GT_014')
+  assert.equal(partial.restaurant, null)
+  assert.equal(partial.dish.name, '泰式打抛肉饭')
+  await assert.rejects(catalog.getDish('F_HELD'), { name: 'NotFoundError' })
+  assert.equal(dishPath('F 1/2'), '/api/v2/catalog/dishes/F%201%2F2')
 })

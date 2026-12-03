@@ -6,7 +6,7 @@
  * fen; lists are cursor-paginated. Nothing here calls the LLM.
  */
 import { ApiError, HttpClient, ProtocolError } from '../../services/http.ts'
-import type { CampusScope, Dish, DishVariant, OpeningStatus, PriceBasis, PriceSummary, Restaurant, ScheduleEntry } from '../../contracts/domain.ts'
+import type { CampusScope, Dish, DishDetail, DishVariant, MenuLabel, OpeningStatus, PriceBasis, PriceSummary, Restaurant, ScheduleEntry } from '../../contracts/domain.ts'
 import { InvalidCursorError, NotFoundError } from '../types.ts'
 import type { CatalogAdapter, DishQuery, Page, RestaurantQuery } from '../types.ts'
 import { asArray, asObject, nullableString, requiredString, type JsonObject } from './v2Results.ts'
@@ -109,6 +109,22 @@ function scheduleEntry(value: unknown): ScheduleEntry {
   }
 }
 
+function menuLabel(value: unknown): MenuLabel {
+  const label = asObject(value)
+  if (label.status === 'recorded') return { status: 'recorded', value: requiredString(label.value) }
+  if ((label.status === 'unknown' || label.status === 'not_applicable') && label.value === null) return { status: label.status, value: null }
+  throw new ProtocolError()
+}
+
+/** Dish detail: the search row shape plus verified menu labels. */
+export function mapCatalogDishDetail(value: unknown): Dish {
+  const labels = asObject(asObject(value).menu_labels)
+  return {
+    ...mapCatalogDish(value),
+    labels: { cuisine: menuLabel(labels.cuisine), ingredients: menuLabel(labels.ingredients), spiceLevel: menuLabel(labels.spice_level) },
+  }
+}
+
 export function mapCatalogRestaurant(value: unknown): Restaurant {
   const r = asObject(value)
   return {
@@ -191,10 +207,29 @@ export function menuPath(restaurantId: string, cursor: string | null): string {
   return `${base}/restaurants/${segment(restaurantId)}/menu${search([], cursor)}`
 }
 
-export function createV2Catalog(client: HttpClient): Pick<CatalogAdapter, 'searchRestaurants' | 'searchDishes' | 'getRestaurant' | 'getMenu'> {
+export function dishPath(id: string): string {
+  return `${base}/dishes/${segment(id)}`
+}
+
+export function createV2Catalog(client: HttpClient): CatalogAdapter {
+  const getRestaurant: CatalogAdapter['getRestaurant'] = (id, at, signal) => read(() =>
+    client.json(restaurantPath(id, at), { signal }, mapCatalogRestaurant))
   return {
-    getRestaurant: (id, at, signal) => read(() =>
-      client.json(restaurantPath(id, at), { signal }, mapCatalogRestaurant)),
+    /**
+     * Exact food_id detail, then its parent restaurant for location and hours.
+     * The restaurant is supplementary: if it fails the dish still renders.
+     */
+    async getDish(id, signal): Promise<DishDetail> {
+      const dish = await read(() => client.json(dishPath(id), { signal }, mapCatalogDishDetail))
+      let restaurant: Restaurant | null = null
+      try {
+        restaurant = await getRestaurant(dish.restaurantId, new Date().toISOString(), signal)
+      } catch (error) {
+        if (signal?.aborted) throw error
+      }
+      return { dish, restaurant }
+    },
+    getRestaurant,
     getMenu: (restaurantId, cursor, signal) => read(() =>
       client.json(menuPath(restaurantId, cursor), { signal }, v => mapPage(v, mapCatalogDish))),
     searchRestaurants: (query, cursor, signal) => read(() =>

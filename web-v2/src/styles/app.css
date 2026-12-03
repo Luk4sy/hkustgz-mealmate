@@ -538,3 +538,9 @@ button:disabled { cursor: not-allowed; }
 .pager .state-error { flex: 1 1 100%; }
 .pager-end { color: var(--faint); }
 .result-address { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }
+
+/* Dish detail: headline price and preselected specification */
+.detail-price-line { margin-top: 10px; display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; font-size: var(--text-sm); }
+.detail-price { font-size: var(--text-lg); }
+.spec-table tr.is-selected th, .spec-table tr.is-selected td { background: var(--accent-soft); }
+.spec-selected { margin-left: 8px; font-size: var(--text-xs); font-weight: 600; color: var(--accent); }

@@ -60,6 +60,23 @@ export interface Dish extends DishSummary {
   variants: DishVariant[]
   /** Server-chosen summary price. When absent the UI derives the lowest listed price. */
   price?: PriceSummary | null
+  /** Verified menu labels (Backend V2 dish detail only). */
+  labels?: MenuLabels
+}
+
+/**
+ * A recorded label, or why there is none. `unknown` never means "absent":
+ * missing ingredient data cannot show that an ingredient or allergen is absent.
+ */
+export type MenuLabel =
+  | { status: 'recorded'; value: string }
+  | { status: 'unknown' | 'not_applicable'; value: null }
+
+export interface MenuLabels {
+  cuisine: MenuLabel
+  /** Main ingredients only; incomplete evidence for ingredients and allergens. */
+  ingredients: MenuLabel
+  spiceLevel: MenuLabel
 }
 
 export interface RestaurantSummary {

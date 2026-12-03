@@ -18,11 +18,8 @@ export function createHttpAdapter(options: HttpClientOptions & { locale?: () => 
       ...createV2Agent(client, options.locale ?? (() => 'zh'), createPendingSubmissions(storage)),
       deleteConversation: fail('agent.deleteConversation'),
     },
-    catalog: {
-      // No facet endpoint in Backend V2, so listCategories is omitted.
-      ...createV2Catalog(client),
-      getDish: fail('catalog.getDish'),
-    },
+    // No facet endpoint in Backend V2, so listCategories is omitted.
+    catalog: createV2Catalog(client),
     profile: {
       getAccount: fail('profile.getAccount'),
       getSettings: fail('profile.getSettings'),

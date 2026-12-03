@@ -24,7 +24,7 @@ function Pages(): React.JSX.Element {
     case 'agent': page = <AgentPage key={route.conversationId ?? 'new'} conversationId={route.conversationId} />; break
     case 'explore': page = <ExplorePage tab={route.tab} q={route.q} category={route.category} />; break
     case 'restaurant': page = <RestaurantPage key={route.id} id={route.id} />; break
-    case 'dish': page = <DishPage key={route.id} id={route.id} />; break
+    case 'dish': page = <DishPage key={route.id} id={route.id} variantId={route.variantId ?? null} />; break
     case 'profile': page = <ProfilePage />; break
     case 'notFound':
       page = (
