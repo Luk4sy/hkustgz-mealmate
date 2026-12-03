@@ -120,7 +120,7 @@ V1 兼容映射见 [legacy.ts](../src/adapters/http/legacy.ts)。下面列出完
 | B5 | 消息可附带多个实体引用（餐厅或菜品） | 上下文 chip、从详情页「加入对话」 | V1 只有单个 `card_ref`，且必须指向历史助手消息中的卡片 |
 | B6 | 会话标题和最后一条摘要 | 侧栏「最近对话」 | 本地 V2 提供标题，最后一条摘要尚待接入 |
 | B7 | 删除会话 | 资料页对话记录 | 本地 HTTP 模式未接入 |
-| B8 | Explore 检索：按关键词、分类、区域、营业状态查餐厅；按关键词、分类、区域、价格上限查菜品；列出分类和区域。全部不经过 LLM | Explore 页面 | V1 `GET /api/v1/foods` 要求 `budget_yuan`，没有餐厅检索、分类和区域列表 |
+| B8 | Explore 检索：按关键词、分类、区域、营业状态查餐厅；按关键词、分类、价格上限查菜品。全部不经过 LLM | Explore 页面 | **Phase 3 已提供并接入**，见第 6 节。没有分类/区域列表接口，界面按第 6 节处理 |
 | B9 | 餐厅详情：地址、营业时间、简介、价格区间 | 餐厅详情页 | V1 只有 `/restaurants/{id}/menu`，详情字段不全 |
 | B10 | 账号显示名和界面语言的存储 | 资料页 | V1 资料只有偏好和忌口 |
 
@@ -138,3 +138,31 @@ V1 兼容映射见 [legacy.ts](../src/adapters/http/legacy.ts)。下面列出完
   - 其他：推荐菜品。
 - 设置预算后，价格未知的菜不会进入预算内结果；已打烊的餐厅不推荐；数据无法证明的口味条件标为「未确认」。
 - 演示会话保存在浏览器 `localStorage`（`mealmate.v2.demo.*`），只在本机可见，清除站点数据即重置。
+
+## 6. Backend V2 Catalog（Phase 3）对接
+
+依据后端交付的 Phase 3 API Contract 和响应 JSON Schema（不在本仓库，由后端维护）。实现见 [src/adapters/http/catalog.ts](../src/adapters/http/catalog.ts)，测试见 [catalog.test.ts](../src/adapters/http/catalog.test.ts)。只用公开只读 `GET /api/v2/catalog/...`，不需要会话，也不调用模型。
+
+### 6.1 发现（已接入）
+
+| 界面 | 请求 | 说明 |
+| --- | --- | --- |
+| 餐厅搜索框 | `q` | 只匹配餐厅名称 |
+| 位置下拉 | `area=on_campus\|off_campus\|unknown` | 校内含明确标注的校内宿舍区；未标注为 `unknown` |
+| 「只看按收录时段营业的」 | `at` + `open_status=open` | `at` 在每次查询开始时固定，翻页沿用同一个值；状态来自收录的每周时段，不是实时营业 |
+| 餐厅页 URL 的 `category` | `menu_category` | 精确匹配菜单里的原始分类；Catalog 没有餐厅分类 |
+| 菜品搜索框 | `q` | 匹配菜名或别名 |
+| 菜品分类 | `category` | 精确匹配原始分类 |
+| 价格上限 | `max_price_fen` | 元 × 100 取整；价格未知、起价和参考价不满足上限 |
+
+- 适配器接口改为游标分页：`searchRestaurants(query, cursor)`、`searchDishes(query, cursor)` 返回 `{items, nextCursor, total, snapshot}`。演示适配器用同样的形状（偏移量游标、每页 20 条）。
+- 下一页使用同一组参数，加上上一页返回的 `next_cursor`。`next_cursor: null` 表示到底。
+- 返回 `invalid_cursor`，或两页的 `catalog_sha256` 不一致时，从第一页重新加载一次；如果仍然失败，显示错误。按 `restaurant_id` 或 `food_id` 去重。
+- 修改筛选条件后，从第一页开始重新加载。旧查询晚到的响应会被丢弃。
+- 后端没有分类/区域的列表接口，所以 `CatalogAdapter.listCategories` 是可选方法。HTTP 模式下不显示分类快捷入口；URL 里带的分类仍会作为一个可移除的筛选显示。
+- 价格：分转为元，0 保持为 0，`null` 显示为未知。`price_basis` 为 `starting_at` 时显示「¥x 起」，为 `reference` 时显示「参考价 ¥x」。有价格但没有 basis 的规格按参考价处理。列表上的摘要价格使用 `price_fen`、`price_basis`、`price_variant_id` 这一组值。
+- 库存：Catalog 不核实库存，规格的 `available` 为 `null`（未核实），界面不显示为「供应中」。
+- 图片：只加载绝对 HTTP(S) 地址，或者形如 `/api/v2/catalog/dishes/{id}/image` 的同源路径；加载失败时显示占位图。
+- 错误：`404` 对应 `NotFoundError`；`invalid_cursor` 对应 `InvalidCursorError`；`catalog_unavailable`（503）显示可重试的提示；`invalid_input` 提示调整筛选条件。
+
+本地联调：`VITE_MEALMATE_ADAPTER=http`、`MEALMATE_V2_PROXY_TARGET=http://127.0.0.1:8093`、`MEALMATE_V2_DEV_TOKEN=<与后端 MEALMATE_DEV_TOKEN 相同>`，然后执行 `npm run dev -- --port <空闲端口>`。Catalog 接口本身不需要令牌，令牌只供会话接口使用，并且只保存在 Vite 代理进程里。

@@ -16,12 +16,31 @@ export type Locale = 'zh' | 'en'
 
 export type OpeningStatus = 'open' | 'closed' | 'unknown'
 
+/**
+ * How a recorded price should be read. `listed` is an exact menu price,
+ * `starting_at` is a "from" price and `reference` is indicative only.
+ * Absent (demo data) means `listed`.
+ */
+export type PriceBasis = 'listed' | 'starting_at' | 'reference'
+
+/** Recorded campus membership of a restaurant address. `unknown` = not marked. */
+export type CampusScope = 'on_campus' | 'off_campus' | 'unknown'
+
 export interface DishVariant {
   id: string
   /** `null` means the dish has a single, unnamed specification. */
   name: string | null
   priceYuan: number | null
-  available: boolean
+  priceBasis?: PriceBasis | null
+  /** `null` means stock is not verified (the real Catalog never verifies it). */
+  available: boolean | null
+}
+
+/** A summary price taken from one specification, kept together with its basis. */
+export interface PriceSummary {
+  yuan: number
+  basis: PriceBasis
+  variantId: string
 }
 
 export interface DishSummary {
@@ -39,6 +58,8 @@ export interface DishSummary {
 export interface Dish extends DishSummary {
   description: string | null
   variants: DishVariant[]
+  /** Server-chosen summary price. When absent the UI derives the lowest listed price. */
+  price?: PriceSummary | null
 }
 
 export interface RestaurantSummary {
@@ -50,6 +71,8 @@ export interface RestaurantSummary {
   openingStatus: OpeningStatus
   /** Human readable hours as recorded, e.g. "10:30–20:30". */
   hours: string | null
+  /** Recorded campus membership; absent for data that does not carry it. */
+  campus?: CampusScope
   demo: boolean
 }
 

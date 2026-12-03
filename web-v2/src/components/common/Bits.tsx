@@ -1,4 +1,7 @@
-import type { OpeningStatus } from '../../contracts/domain.ts'
+import { useState } from 'react'
+import type { OpeningStatus, PriceBasis } from '../../contracts/domain.ts'
+import { InvalidCursorError } from '../../adapters/types.ts'
+import { ApiError, NetworkError, ProtocolError } from '../../services/http.ts'
 import { useI18n } from '../../i18n/I18n.tsx'
 import type { Translate } from '../../i18n/I18n.tsx'
 import type { MessageKey } from '../../i18n/messages.ts'
@@ -10,9 +13,33 @@ export function priceText(t: Translate, price: number | null): string {
   return `¥${price.toFixed(2)}`
 }
 
-export function Price({ value, className = '' }: { value: number | null; className?: string }): React.JSX.Element {
+/** Price with its basis: a starting price reads "起", a reference price "参考价". */
+export function basisPriceText(t: Translate, price: number | null, basis: PriceBasis | null | undefined): string {
+  if (price === null || !Number.isFinite(price)) return t('card.priceUnknown')
+  const n = price.toFixed(2)
+  if (basis === 'starting_at') return t('price.from', { n })
+  if (basis === 'reference' || basis === null) return t('price.reference', { n })
+  return `¥${n}`
+}
+
+export function Price({ value, basis, className = '' }: { value: number | null; basis?: PriceBasis | null; className?: string }): React.JSX.Element {
   const { t } = useI18n()
-  return <span className={`price${value === null ? ' is-unknown' : ''} ${className}`.trim()}>{priceText(t, value)}</span>
+  const inexact = value !== null && basis !== undefined && basis !== 'listed'
+  return (
+    <span className={`price${value === null ? ' is-unknown' : ''}${inexact ? ' is-inexact' : ''} ${className}`.trim()}>
+      {basis === undefined ? priceText(t, value) : basisPriceText(t, value, basis)}
+    </span>
+  )
+}
+
+/** User-facing text for catalog failures; falls back to the error message. */
+export function catalogErrorText(t: Translate, error: unknown): string {
+  if (error instanceof NetworkError) return t('catalog.network')
+  if (error instanceof ProtocolError) return t('catalog.protocol')
+  if (error instanceof InvalidCursorError) return t('catalog.cursorExpired')
+  if (error instanceof ApiError && error.code === 'catalog_unavailable') return t('catalog.unavailable')
+  if (error instanceof ApiError && error.code === 'invalid_input') return t('catalog.invalidInput')
+  return error instanceof Error && error.message ? error.message : String(error)
 }
 
 export function DemoBadge({ show = true }: { show?: boolean }): React.JSX.Element | null {
@@ -47,12 +74,31 @@ function tintFor(seed: string): string {
   return TINTS[hash % TINTS.length]
 }
 
-/** Dish image, or a quiet typographic placeholder when no usable image exists. */
+/**
+ * Image URLs the UI will load: absolute HTTP(S) URLs recorded in the Catalog,
+ * or same-origin Backend V2 image paths. Anything else uses the placeholder.
+ */
+export function usableImageUrl(imageUrl: string | null): string | null {
+  if (!imageUrl) return null
+  if (/^https?:\/\//i.test(imageUrl)) return imageUrl
+  const local = /^\/api\/v2\/catalog\/dishes\/([^/?#]+)\/image$/.exec(imageUrl)
+  if (!local) return null
+  let id: string
+  try { id = decodeURIComponent(local[1]) } catch { return null }
+  return id === '.' || id === '..' ? null : imageUrl
+}
+
+/** Dish image, or a quiet typographic placeholder when no usable image exists or it fails to load. */
 export function DishThumb({ name, imageUrl, size = 'md' }: { name: string; imageUrl: string | null; size?: 'sm' | 'md' | 'lg' }): React.JSX.Element {
   const { t } = useI18n()
-  const usable = imageUrl && /^https?:\/\//.test(imageUrl) ? imageUrl : null
-  if (usable) {
-    return <span className={`thumb thumb-${size}`}><img src={usable} alt={name} loading="lazy" referrerPolicy="no-referrer" /></span>
+  const [failed, setFailed] = useState<string | null>(null)
+  const usable = usableImageUrl(imageUrl)
+  if (usable && failed !== usable) {
+    return (
+      <span className={`thumb thumb-${size}`}>
+        <img src={usable} alt={name} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(usable)} />
+      </span>
+    )
   }
   return (
     <span className={`thumb thumb-${size} is-placeholder`} style={{ background: tintFor(name) }} role="img" aria-label={`${name} · ${t('card.photoMissing')}`}>

@@ -286,6 +286,7 @@ button:disabled { cursor: not-allowed; }
 .price { font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .dish-spec .price { font-size: var(--text-lg); }
 .price.is-unknown { font-weight: 500; color: var(--faint); font-size: var(--text-sm) !important; }
+.price.is-inexact { font-weight: 550; }
 .dish-reason { font-size: var(--text-sm); color: var(--ink-2); line-height: 1.55; }
 .matches { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .match { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 5px; font-size: 12px; }
@@ -531,3 +532,9 @@ button:disabled { cursor: not-allowed; }
   .detail-title { font-size: var(--text-xl); }
   .user-bubble { max-width: 92%; }
 }
+
+/* Explore pagination */
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 12px; font-size: var(--text-sm); color: var(--muted); }
+.pager .state-error { flex: 1 1 100%; }
+.pager-end { color: var(--faint); }
+.result-address { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }

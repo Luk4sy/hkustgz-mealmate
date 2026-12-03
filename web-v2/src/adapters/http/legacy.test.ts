@@ -45,7 +45,7 @@ test('V1 food detail keeps null prices and inactive variants', () => {
   assert.deepEqual(dish.variants, [{ id: 'v', name: null, priceYuan: null, available: false }])
 })
 
-test('the live HTTP adapter rejects catalog operations without an endpoint', async () => {
+test('the live HTTP adapter rejects operations that have no Backend V2 endpoint', async () => {
   const adapter = createHttpAdapter()
-  await assert.rejects(adapter.catalog.searchDishes({}), { name: 'NotConnectedError' })
+  await assert.rejects(adapter.profile.getAccount(), { name: 'NotConnectedError' })
 })

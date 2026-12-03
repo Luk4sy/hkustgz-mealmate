@@ -18,7 +18,8 @@ export function HomePage(): React.JSX.Element {
 
   useEffect(() => {
     const controller = new AbortController()
-    adapter.catalog.listCategories(controller.signal).then(setCategories).catch(() => setCategories([]))
+    // Optional: Backend V2 has no category facet endpoint.
+    adapter.catalog.listCategories?.(controller.signal).then(setCategories).catch(() => setCategories([]))
     return () => controller.abort()
   }, [adapter])
 

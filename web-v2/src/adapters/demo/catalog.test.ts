@@ -20,18 +20,30 @@ test('unavailable variants do not count as the lowest price', () => {
   assert.equal(lowestKnownPrice(cold), null)
 })
 
-test('catalog search filters by text, category, area and opening status', async () => {
+test('catalog search filters by text, category, campus and opening status', async () => {
   const catalog = createDemoCatalog(0)
-  const noodles = await catalog.searchDishes({ text: '面' })
-  assert.ok(noodles.length > 0 && noodles.every(d => /面/.test(d.name + d.tags.join() + (d.category ?? '') + d.restaurantName)))
-  const dumplings = await catalog.searchDishes({ category: '饺子' })
-  assert.ok(dumplings.every(d => d.category === '饺子'))
-  const open = await catalog.searchRestaurants({ openNow: true })
-  assert.ok(open.every(r => r.openingStatus === 'open'))
-  const south = await catalog.searchRestaurants({ area: '南区餐厅' })
-  assert.ok(south.length > 0 && south.every(r => r.area === '南区餐厅'))
-  const byDish = await catalog.searchRestaurants({ text: '云吞' })
-  assert.deepEqual(byDish.map(r => r.id), ['r-cantonese'])
+  const noodles = await catalog.searchDishes({ text: '面' }, null)
+  assert.ok(noodles.items.length > 0 && noodles.items.every(d => /面/.test(d.name + d.tags.join())))
+  const dumplings = await catalog.searchDishes({ category: '饺子' }, null)
+  assert.ok(dumplings.items.every(d => d.category === '饺子'))
+  const open = await catalog.searchRestaurants({ openOnly: true }, null)
+  assert.ok(open.items.every(r => r.openingStatus === 'open'))
+  const unmarked = await catalog.searchRestaurants({ campus: 'unknown' }, null)
+  assert.deepEqual(unmarked.items.map(r => r.id), ['r-bbq'])
+  const serving = await catalog.searchRestaurants({ category: '饮品' }, null)
+  assert.deepEqual(serving.items.map(r => r.id).sort(), ['r-cantonese', 'r-light'])
+})
+
+test('demo search pages with an opaque cursor and rejects a bad one', async () => {
+  const catalog = createDemoCatalog(0)
+  const first = await catalog.searchDishes({}, null)
+  assert.equal(first.items.length, 20)
+  assert.equal(first.total, DEMO_DISHES.length)
+  assert.ok(first.nextCursor)
+  const second = await catalog.searchDishes({}, first.nextCursor)
+  assert.equal(second.nextCursor, null)
+  assert.equal(first.items.length + second.items.length, DEMO_DISHES.length)
+  await assert.rejects(catalog.searchDishes({}, 'garbage'), { name: 'InvalidCursorError' })
 })
 
 test('details return the restaurant menu and the dish with its restaurant', async () => {

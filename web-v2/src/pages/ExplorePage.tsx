@@ -1,19 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { href, navigate } from '../app/routes.ts'
 import type { ExploreTab } from '../app/routes.ts'
-import type { Dish, Restaurant } from '../contracts/domain.ts'
+import type { CampusScope, Dish, Restaurant } from '../contracts/domain.ts'
 import { lowestKnownPriceOf } from '../features/catalogFormat.ts'
 import { useI18n } from '../i18n/I18n.tsx'
 import { useAgent } from '../state/AgentProvider.tsx'
-import { errorText, useLoad } from '../state/useLoad.ts'
-import { DemoBadge, DishThumb, EmptyState, ErrorState, OpeningBadge, Price, SkeletonRows } from '../components/common/Bits.tsx'
+import { useLoad } from '../state/useLoad.ts'
+import { usePagedList } from '../state/usePagedList.ts'
+import { catalogErrorText, DemoBadge, DishThumb, EmptyState, ErrorState, OpeningBadge, Price, SkeletonRows, Spinner } from '../components/common/Bits.tsx'
 import { Icon } from '../components/common/Icon.tsx'
 import { AddToChatButton } from '../components/recommendation/DishCard.tsx'
 
 const PRICE_STEPS = [15, 20, 30]
+const CAMPUS: CampusScope[] = ['on_campus', 'off_campus', 'unknown']
 
-function RestaurantResult({ r }: { r: Restaurant }): React.JSX.Element {
+/** Where a restaurant is: the recorded area, else its campus scope. */
+export function useLocationText(): (r: Pick<Restaurant, 'area' | 'campus'>) => string | null {
   const { t } = useI18n()
+  return r => r.area ?? (r.campus ? t(`campus.${r.campus}`) : null)
+}
+
+function Dot(): React.JSX.Element {
+  return <span className="dot" aria-hidden="true">·</span>
+}
+
+function RestaurantResult({ r, scheduled }: { r: Restaurant; scheduled: boolean }): React.JSX.Element {
+  const { t } = useI18n()
+  const location = useLocationText()(r)
   return (
     <li className="result-row">
       <a className="result-link" href={href({ name: 'restaurant', id: r.id })}>
@@ -21,18 +34,16 @@ function RestaurantResult({ r }: { r: Restaurant }): React.JSX.Element {
         <span className="result-main">
           <span className="result-title">{r.name} <DemoBadge show={r.demo} /></span>
           <span className="result-meta">
-            <span className={r.area ? '' : 'is-unknown'}>{r.area ?? t('card.areaUnknown')}</span>
-            <span className="dot" aria-hidden="true">·</span>
-            <span>{r.categories.join(' / ')}</span>
-            <span className="dot" aria-hidden="true">·</span>
+            <span className={location && r.campus !== 'unknown' ? '' : 'is-unknown'}>{location ?? t('card.areaUnknown')}</span>
+            {r.area === null ? <><Dot /><span className={r.address ? 'result-address' : 'is-unknown'}>{r.address ?? t('restaurant.addressUnknown')}</span></> : null}
+            {r.categories.length ? <><Dot /><span>{r.categories.join(' / ')}</span></> : null}
+            <Dot />
             <span>{t('restaurant.dishCount', { count: r.dishCount })}</span>
           </span>
         </span>
         <span className="result-side">
-          <OpeningBadge status={r.openingStatus} />
-          <span className="result-price">
-            {r.priceRange ? t('restaurant.priceRange', { min: r.priceRange.min, max: r.priceRange.max }) : t('restaurant.priceRangeUnknown')}
-          </span>
+          <OpeningBadge status={r.openingStatus} scheduled={scheduled} />
+          {r.priceRange ? <span className="result-price">{t('restaurant.priceRange', { min: r.priceRange.min, max: r.priceRange.max })}</span> : null}
         </span>
       </a>
       <AddToChatButton entity={{ kind: 'restaurant', id: r.id, name: r.name }} compact />
@@ -50,13 +61,14 @@ function DishResult({ d }: { d: Dish }): React.JSX.Element {
           <span className="result-title">{d.name} <DemoBadge show={d.demo} /></span>
           <span className="result-meta">
             <span>{d.restaurantName ?? t('card.restaurantUnknown')}</span>
-            <span className="dot" aria-hidden="true">·</span>
-            <span className={d.area ? '' : 'is-unknown'}>{d.area ?? t('card.areaUnknown')}</span>
-            {d.variants.length > 1 ? <><span className="dot" aria-hidden="true">·</span><span>{d.variants.length} {t('detail.spec')}</span></> : null}
+            {d.area ? <><Dot /><span>{d.area}</span></> : null}
+            {d.variants.length > 1 ? <><Dot /><span>{d.variants.length} {t('detail.spec')}</span></> : null}
           </span>
         </span>
         <span className="result-side">
-          <Price value={lowestKnownPriceOf(d)} />
+          {d.price !== undefined
+            ? <Price value={d.price?.yuan ?? null} basis={d.price?.basis ?? null} />
+            : <Price value={lowestKnownPriceOf(d)} />}
           {d.category ? <span className="result-tag">{d.category}</span> : null}
         </span>
       </a>
@@ -65,39 +77,82 @@ function DishResult({ d }: { d: Dish }): React.JSX.Element {
   )
 }
 
-function ExploreResults({ tab, query, openNow, maxPrice, filtered, onClear }: {
-  tab: ExploreTab
-  query: { text: string; category?: string; area?: string }
-  openNow: boolean
+interface Filters {
+  text: string
+  category: string | null
+  campus: CampusScope | null
+  openOnly: boolean
   maxPrice: number | null
+}
+
+const idOf = (item: Restaurant | Dish) => item.id
+
+function ExploreResults({ tab, filters, filtered, onClear }: {
+  tab: ExploreTab
+  filters: Filters
   filtered: boolean
   onClear: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const { adapter } = useAgent()
-  const key = JSON.stringify([query, openNow, maxPrice])
-  const results = useLoad<Array<Restaurant | Dish>>((signal) => tab === 'restaurants'
-    ? adapter.catalog.searchRestaurants({ ...query, openNow }, signal)
-    : adapter.catalog.searchDishes({ ...query, maxPriceYuan: maxPrice ?? undefined }, signal), key)
-  const items = results.data ?? []
+  const key = JSON.stringify(filters)
+  // One reference time per query, so every page evaluates the same schedule.
+  const at = useMemo(() => new Date().toISOString(), [key])
+  const results = usePagedList<Restaurant | Dish>((cursor, signal) => tab === 'restaurants'
+    ? adapter.catalog.searchRestaurants({
+      text: filters.text, category: filters.category ?? undefined, campus: filters.campus ?? undefined, at, openOnly: filters.openOnly,
+    }, cursor, signal)
+    : adapter.catalog.searchDishes({
+      text: filters.text, category: filters.category ?? undefined, maxPriceYuan: filters.maxPrice ?? undefined,
+    }, cursor, signal), key, idOf)
+  const list = results.list
+  const items = list?.items ?? []
+  const ready = results.status === 'ready' && list !== null
+  const scheduled = adapter.mode === 'http'
   return (
-    <section className="results-section" aria-label={t('explore.results', { count: items.length })}>
-      <p className="result-count" aria-live="polite">{results.status === 'ready' ? t('explore.results', { count: items.length }) : '\u00a0'}</p>
-      {results.status === 'error' ? <ErrorState message={t('explore.failed', { error: errorText(results.error) })} onRetry={results.reload} /> : null}
-      {results.status === 'loading' && !results.data ? <SkeletonRows count={5} /> : null}
-      {results.status === 'ready' && items.length === 0 ? (
+    <section className="results-section" aria-label={t('explore.title')}>
+      <p className="result-count" aria-live="polite">{ready ? t('explore.total', { total: list.total }) : '\u00a0'}</p>
+      {results.status === 'error' ? <ErrorState message={t('explore.failed', { error: catalogErrorText(t, results.error) })} onRetry={results.reload} /> : null}
+      {results.status === 'loading' && !list ? <SkeletonRows count={5} /> : null}
+      {ready && items.length === 0 ? (
         <EmptyState title={t('explore.empty')}>
           {filtered ? <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>{t('explore.clear')}</button> : null}
         </EmptyState>
       ) : null}
       {items.length > 0 ? (
-        <ul className={`results${results.status === 'loading' ? ' is-stale' : ''}`} aria-busy={results.status === 'loading'}>
+        <ul className={`results${results.stale ? ' is-stale' : ''}`} aria-busy={results.status === 'loading'}>
           {tab === 'restaurants'
-            ? (items as Restaurant[]).map(r => <RestaurantResult key={r.id} r={r} />)
+            ? (items as Restaurant[]).map(r => <RestaurantResult key={r.id} r={r} scheduled={scheduled} />)
             : (items as Dish[]).map(d => <DishResult key={d.id} d={d} />)}
         </ul>
       ) : null}
+      {ready && items.length > 0 ? (
+        <PagerFooter shown={items.length} total={list.total} hasMore={list.nextCursor !== null} more={results.more} moreError={results.moreError} onMore={results.loadMore} />
+      ) : null}
     </section>
+  )
+}
+
+export function PagerFooter({ shown, total, hasMore, more, moreError, onMore }: {
+  shown: number
+  total: number
+  hasMore: boolean
+  more: 'idle' | 'loading' | 'error'
+  moreError: unknown
+  onMore: () => void
+}): React.JSX.Element {
+  const { t } = useI18n()
+  return (
+    <div className="pager">
+      <span className="pager-count">{t('explore.shown', { shown, total })}</span>
+      {more === 'error' ? <ErrorState message={t('explore.moreFailed', { error: catalogErrorText(t, moreError) })} onRetry={onMore} /> : null}
+      {hasMore && more !== 'error' ? (
+        <button type="button" className="btn btn-ghost btn-sm" disabled={more === 'loading'} onClick={onMore}>
+          {more === 'loading' ? <Spinner /> : null} {t('explore.loadMore')}
+        </button>
+      ) : null}
+      {!hasMore ? <span className="pager-end">{t('explore.end')}</span> : null}
+    </div>
   )
 }
 
@@ -105,20 +160,24 @@ export function ExplorePage({ tab, q, category }: { tab: ExploreTab; q: string; 
   const { t } = useI18n()
   const { adapter, state } = useAgent()
   const [text, setText] = useState(q)
-  const [area, setArea] = useState('')
-  const [openNow, setOpenNow] = useState(false)
+  const [campus, setCampus] = useState<CampusScope | null>(null)
+  const [openOnly, setOpenOnly] = useState(false)
   const [maxPrice, setMaxPrice] = useState<number | null>(null)
   useEffect(() => { setText(q) }, [q])
 
-  const facets = useLoad(async (signal) => {
-    const [categories, areas] = await Promise.all([adapter.catalog.listCategories(signal), adapter.catalog.listAreas(signal)])
-    return { categories, areas }
-  }, 'facets')
+  // Backend V2 has no facet endpoint; quick category chips exist only when the adapter offers them.
+  const listCategories = adapter.catalog.listCategories?.bind(adapter.catalog)
+  const facets = useLoad(signal => listCategories ? listCategories(signal) : Promise.resolve([]), 'facets')
+  const categories = facets.data ?? []
 
   const go = (next: Partial<{ tab: ExploreTab; q: string; category: string | null }>) =>
     navigate({ name: 'explore', tab, q, category, ...next }, { replace: true })
-  const filtered = Boolean(q || category || area || openNow || maxPrice !== null)
-  const clear = () => { setArea(''); setOpenNow(false); setMaxPrice(null); setText(''); go({ q: '', category: null }) }
+  const filters: Filters = tab === 'restaurants'
+    ? { text: q, category, campus, openOnly, maxPrice: null }
+    : { text: q, category, campus: null, openOnly: false, maxPrice }
+  const filtered = Boolean(q || category || filters.campus || filters.openOnly || filters.maxPrice !== null)
+  const clear = () => { setCampus(null); setOpenOnly(false); setMaxPrice(null); setText(''); go({ q: '', category: null }) }
+  const scheduled = adapter.mode === 'http'
 
   return (
     <div className="page explore-page">
@@ -148,26 +207,37 @@ export function ExplorePage({ tab, q, category }: { tab: ExploreTab; q: string; 
       </form>
 
       <div className="filters">
-        <div className="filter-group" role="group" aria-label={t('explore.category')}>
-          <button type="button" className={`chip${category === null ? ' is-on' : ''}`} aria-pressed={category === null} onClick={() => go({ category: null })}>{t('explore.all')}</button>
-          {(facets.data?.categories ?? []).map(c => (
-            <button key={c} type="button" className={`chip${category === c ? ' is-on' : ''}`} aria-pressed={category === c} onClick={() => go({ category: category === c ? null : c })}>{c}</button>
-          ))}
-        </div>
+        {categories.length > 0 || category ? (
+          <div className="filter-group" role="group" aria-label={t('explore.category')}>
+            {categories.length > 0 ? <button type="button" className={`chip${category === null ? ' is-on' : ''}`} aria-pressed={category === null} onClick={() => go({ category: null })}>{t('explore.all')}</button> : null}
+            {categories.map(c => (
+              <button key={c} type="button" className={`chip${category === c ? ' is-on' : ''}`} aria-pressed={category === c} onClick={() => go({ category: category === c ? null : c })}>
+                {tab === 'restaurants' ? t('explore.menuCategory', { value: c }) : c}
+              </button>
+            ))}
+            {category && !categories.includes(category) ? (
+              <button type="button" className="chip is-on" aria-label={t('explore.removeFilter', { value: category })} onClick={() => go({ category: null })}>
+                {tab === 'restaurants' ? t('explore.menuCategory', { value: category }) : category} <Icon name="close" size={12} />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="filter-row">
-          <label className="select">
-            <span className="sr-only">{t('explore.area')}</span>
-            <Icon name="pin" size={14} />
-            <select value={area} onChange={e => setArea(e.target.value)}>
-              <option value="">{t('explore.anyArea')}</option>
-              {(facets.data?.areas ?? []).map(a => <option key={a} value={a}>{a}</option>)}
-            </select>
-          </label>
           {tab === 'restaurants' ? (
-            <label className="toggle">
-              <input type="checkbox" checked={openNow} onChange={e => setOpenNow(e.target.checked)} />
-              <span>{t('explore.openNow')}</span>
-            </label>
+            <>
+              <label className="select">
+                <span className="sr-only">{t('explore.area')}</span>
+                <Icon name="pin" size={14} />
+                <select value={campus ?? ''} onChange={e => setCampus((e.target.value || null) as CampusScope | null)}>
+                  <option value="">{t('explore.anyCampus')}</option>
+                  {CAMPUS.map(c => <option key={c} value={c}>{t(`campus.${c}`)}</option>)}
+                </select>
+              </label>
+              <label className="toggle">
+                <input type="checkbox" checked={openOnly} onChange={e => setOpenOnly(e.target.checked)} />
+                <span>{scheduled ? t('explore.openScheduled') : t('explore.openNow')}</span>
+              </label>
+            </>
           ) : (
             <label className="select">
               <span className="sr-only">{t('explore.maxPrice')}</span>
@@ -185,9 +255,10 @@ export function ExplorePage({ tab, q, category }: { tab: ExploreTab; q: string; 
           ) : null}
         </div>
         {tab === 'dishes' && maxPrice !== null ? <p className="filter-note"><Icon name="info" size={13} /> {t('explore.priceNote')}</p> : null}
+        {tab === 'restaurants' && scheduled ? <p className="filter-note"><Icon name="info" size={13} /> {t('explore.scheduleNote')}</p> : null}
       </div>
 
-      <ExploreResults key={tab} tab={tab} query={{ text: q, category: category ?? undefined, area: area || undefined }} openNow={openNow} maxPrice={maxPrice} filtered={filtered} onClear={clear} />
+      <ExploreResults key={tab} tab={tab} filters={filters} filtered={filtered} onClear={clear} />
       {state.draftContext.length > 0 ? (
         <a className="context-tray" href={href({ name: 'agent', conversationId: state.summaries[0]?.id ?? null })}>
           <Icon name="chat" size={16} />

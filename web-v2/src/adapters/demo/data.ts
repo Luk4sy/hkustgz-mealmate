@@ -6,7 +6,7 @@
  * A few records intentionally miss values (price, area, hours, variant name)
  * so empty and unknown states can be designed and tested.
  */
-import type { Dish, DishVariant, Restaurant } from '../../contracts/domain.ts'
+import type { CampusScope, Dish, DishVariant, Restaurant } from '../../contracts/domain.ts'
 
 interface RawRestaurant {
   id: string
@@ -17,17 +17,18 @@ interface RawRestaurant {
   openingStatus: Restaurant['openingStatus']
   hours: string | null
   description: string | null
+  campus: CampusScope
 }
 
 const RESTAURANTS: RawRestaurant[] = [
-  { id: 'r-noodle', name: '面面俱到 · 手工面', area: '北区食堂 1F', address: '北区食堂一层东侧 3 号窗口', categories: ['面食', '汤面'], openingStatus: 'open', hours: '07:00–20:30', description: '现拉面和浇头面，汤底每天现熬。' },
-  { id: 'r-rice', name: '一碗好饭', area: '北区食堂 2F', address: '北区食堂二层中庭', categories: ['盖饭', '家常菜'], openingStatus: 'open', hours: '10:30–20:00', description: '快出餐的盖饭和两荤一素套餐。' },
-  { id: 'r-sichuan', name: '蜀味小馆', area: '南区餐厅', address: '南区餐厅一层西侧', categories: ['川菜', '盖饭'], openingStatus: 'open', hours: '11:00–21:00', description: '偏辣的川味小炒，辣度可备注。' },
-  { id: 'r-cantonese', name: '粤式烧腊茶餐', area: '南区餐厅', address: '南区餐厅二层', categories: ['粤菜', '烧腊', '饮品'], openingStatus: 'closed', hours: '10:30–14:00, 16:30–20:00', description: '烧腊饭、云吞面和港式奶茶。' },
-  { id: 'r-light', name: '轻食实验室', area: '学生中心 B1', address: '学生中心负一层咖啡区旁', categories: ['轻食', '沙拉', '饮品'], openingStatus: 'open', hours: '08:00–19:00', description: '沙拉碗、全麦卷和低糖饮品。' },
-  { id: 'r-dumpling', name: '北方饺子馆', area: '宿舍区便利街', address: '宿舍区便利街 12 号', categories: ['饺子', '面食'], openingStatus: 'open', hours: '10:00–22:30', description: '现包水饺和锅贴，夜宵时段营业。' },
-  { id: 'r-veg', name: '素心小厨', area: '北区食堂 2F', address: null, categories: ['素食', '家常菜'], openingStatus: 'unknown', hours: null, description: null },
-  { id: 'r-bbq', name: '夜猫烧烤', area: null, address: null, categories: ['烧烤', '夜宵'], openingStatus: 'unknown', hours: null, description: '营业信息尚未收录。' },
+  { id: 'r-noodle', name: '面面俱到 · 手工面', area: '北区食堂 1F', address: '北区食堂一层东侧 3 号窗口', categories: ['面食', '汤面'], openingStatus: 'open', hours: '07:00–20:30', description: '现拉面和浇头面，汤底每天现熬。', campus: 'on_campus' },
+  { id: 'r-rice', name: '一碗好饭', area: '北区食堂 2F', address: '北区食堂二层中庭', categories: ['盖饭', '家常菜'], openingStatus: 'open', hours: '10:30–20:00', description: '快出餐的盖饭和两荤一素套餐。', campus: 'on_campus' },
+  { id: 'r-sichuan', name: '蜀味小馆', area: '南区餐厅', address: '南区餐厅一层西侧', categories: ['川菜', '盖饭'], openingStatus: 'open', hours: '11:00–21:00', description: '偏辣的川味小炒，辣度可备注。', campus: 'on_campus' },
+  { id: 'r-cantonese', name: '粤式烧腊茶餐', area: '南区餐厅', address: '南区餐厅二层', categories: ['粤菜', '烧腊', '饮品'], openingStatus: 'closed', hours: '10:30–14:00, 16:30–20:00', description: '烧腊饭、云吞面和港式奶茶。', campus: 'on_campus' },
+  { id: 'r-light', name: '轻食实验室', area: '学生中心 B1', address: '学生中心负一层咖啡区旁', categories: ['轻食', '沙拉', '饮品'], openingStatus: 'open', hours: '08:00–19:00', description: '沙拉碗、全麦卷和低糖饮品。', campus: 'on_campus' },
+  { id: 'r-dumpling', name: '北方饺子馆', area: '宿舍区便利街', address: '宿舍区便利街 12 号', categories: ['饺子', '面食'], openingStatus: 'open', hours: '10:00–22:30', description: '现包水饺和锅贴，夜宵时段营业。', campus: 'on_campus' },
+  { id: 'r-veg', name: '素心小厨', area: '北区食堂 2F', address: null, categories: ['素食', '家常菜'], openingStatus: 'unknown', hours: null, description: null, campus: 'on_campus' },
+  { id: 'r-bbq', name: '夜猫烧烤', area: null, address: null, categories: ['烧烤', '夜宵'], openingStatus: 'unknown', hours: null, description: '营业信息尚未收录。', campus: 'unknown' },
 ]
 
 interface RawDish {

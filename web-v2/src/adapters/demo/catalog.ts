@@ -1,6 +1,6 @@
 import type { Dish, Restaurant } from '../../contracts/domain.ts'
-import { NotFoundError } from '../types.ts'
-import type { CatalogAdapter, DishQuery, RestaurantQuery } from '../types.ts'
+import { InvalidCursorError, NotFoundError } from '../types.ts'
+import type { CatalogAdapter, DishQuery, Page, RestaurantQuery } from '../types.ts'
 import { DEMO_DISHES, DEMO_RESTAURANTS } from './data.ts'
 import { wait } from './wait.ts'
 import { lowestKnownPriceOf } from '../../features/catalogFormat.ts'
@@ -15,28 +15,36 @@ export const lowestKnownPrice = lowestKnownPriceOf
 
 export function filterRestaurants(items: Restaurant[], dishes: Dish[], query: RestaurantQuery): Restaurant[] {
   return items.filter((r) => {
-    if (query.area && r.area !== query.area) return false
-    if (query.openNow && r.openingStatus !== 'open') return false
-    const menu = dishes.filter(d => d.restaurantId === r.id)
-    if (query.category && !r.categories.includes(query.category) && !menu.some(d => d.category === query.category)) return false
-    return includesText([r.name, r.area, ...r.categories, ...menu.map(d => d.name)], query.text)
+    if (query.campus && (r.campus ?? 'unknown') !== query.campus) return false
+    if (query.openOnly && r.openingStatus !== 'open') return false
+    if (query.category && !dishes.some(d => d.restaurantId === r.id && d.category === query.category)) return false
+    return includesText([r.name], query.text)
   })
 }
 
 /**
- * A price ceiling only keeps dishes whose price is known and within the limit.
- * Unknown prices never pass a budget filter.
+ * A price ceiling only keeps dishes whose exact price is known and within the
+ * limit. Unknown prices never pass a budget filter.
  */
 export function filterDishes(items: Dish[], query: DishQuery): Dish[] {
   return items.filter((d) => {
-    if (query.area && d.area !== query.area) return false
     if (query.category && d.category !== query.category) return false
     if (query.maxPriceYuan !== undefined) {
       const price = lowestKnownPrice(d)
       if (price === null || price > query.maxPriceYuan) return false
     }
-    return includesText([d.name, d.restaurantName, d.category, ...d.tags], query.text)
+    return includesText([d.name, ...d.tags], query.text)
   })
+}
+
+export const DEMO_PAGE_SIZE = 20
+
+/** Offset cursor over an in-memory list; mirrors the backend's page shape. */
+export function paginate<T>(items: T[], cursor: string | null, size = DEMO_PAGE_SIZE): Page<T> {
+  const offset = cursor === null ? 0 : Number(cursor)
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > items.length) throw new InvalidCursorError()
+  const end = offset + size
+  return { items: items.slice(offset, end), nextCursor: end < items.length ? String(end) : null, total: items.length, snapshot: 'demo' }
 }
 
 export function createDemoCatalog(latencyMs = 180): CatalogAdapter {
@@ -45,17 +53,13 @@ export function createDemoCatalog(latencyMs = 180): CatalogAdapter {
       await wait(latencyMs / 2, signal)
       return [...new Set(DEMO_DISHES.map(d => d.category).filter((c): c is string => c !== null))]
     },
-    async listAreas(signal) {
-      await wait(latencyMs / 2, signal)
-      return [...new Set(DEMO_RESTAURANTS.map(r => r.area).filter((a): a is string => a !== null))]
-    },
-    async searchRestaurants(query, signal) {
+    async searchRestaurants(query, cursor, signal) {
       await wait(latencyMs, signal)
-      return filterRestaurants(DEMO_RESTAURANTS, DEMO_DISHES, query)
+      return paginate(filterRestaurants(DEMO_RESTAURANTS, DEMO_DISHES, query), cursor)
     },
-    async searchDishes(query, signal) {
+    async searchDishes(query, cursor, signal) {
       await wait(latencyMs, signal)
-      return filterDishes(DEMO_DISHES, query)
+      return paginate(filterDishes(DEMO_DISHES, query), cursor)
     },
     async getRestaurant(id, signal) {
       await wait(latencyMs, signal)
