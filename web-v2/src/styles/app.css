@@ -270,26 +270,33 @@ button:disabled { cursor: not-allowed; }
 /* ---------- Blocks ---------- */
 .block { min-width: 0; }
 .block-label { font-size: var(--text-xs); color: var(--faint); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 8px; }
-.dish-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.dish-grid.n-1 { grid-template-columns: minmax(0, 380px); }
-.dish-grid.n-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dish-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dish-grid.n-1 { grid-template-columns: minmax(0, 460px); }
 
 .dish-card {
-  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  display: flex; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   overflow: hidden; transition: border-color .15s var(--ease), box-shadow .15s var(--ease), transform .15s var(--ease);
 }
 .dish-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
-.dish-card-media { position: relative; }
-.dish-card-media .thumb { width: 100%; height: 112px; border-radius: 0; }
+/*
+ * Chat dish photos are small square sources (about 210–250px). A square frame
+ * shows the whole dish, and 112 CSS px stays near the source size on 2x screens
+ * instead of stretching it across a wide card.
+ */
+.dish-card-media { position: relative; flex: none; align-self: flex-start; padding: 12px 0 12px 12px; border-radius: var(--radius-sm); }
+.thumb-chat { width: 112px; height: 112px; border-radius: var(--radius-sm); }
+.thumb-chat .thumb-glyph { font-size: 40px; }
 .dish-rank {
-  position: absolute; top: 10px; left: 10px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center;
+  position: absolute; top: 18px; left: 18px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center;
   border-radius: 6px; background: rgba(255, 255, 255, .88); font-size: var(--text-xs); font-weight: 650; color: var(--ink-2); font-variant-numeric: tabular-nums;
 }
-.dish-card-body { flex: 1; padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 6px; }
+.dish-card-body { flex: 1; min-width: 0; padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 6px; }
 .dish-card-head { display: flex; align-items: flex-start; gap: 6px; justify-content: space-between; }
 .dish-name { font-size: var(--text-base); font-weight: 620; line-height: 1.35; letter-spacing: -.005em; }
 .dish-name a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .dish-place { font-size: var(--text-sm); color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 6px; }
+.dish-place-link { color: var(--ink-2); }
+.dish-place-link:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .dish-spec { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-top: 2px; }
 .spec { font-size: var(--text-sm); color: var(--ink-2); }
 .price { font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
@@ -302,7 +309,7 @@ button:disabled { cursor: not-allowed; }
 .match.is-met { background: var(--positive-soft); color: var(--positive); }
 .match.is-unknown { background: var(--surface-3); color: var(--muted); }
 .match.is-unmet { background: var(--danger-soft); color: var(--danger); }
-.dish-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 10px 14px; }
+.dish-card-foot { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 10px 14px; }
 
 .thumb { display: grid; place-items: center; overflow: hidden; border-radius: var(--radius-sm); flex: none; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -324,6 +331,10 @@ button:disabled { cursor: not-allowed; }
 .restaurant-name { font-size: var(--text-base); font-weight: 620; }
 .restaurant-name a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .restaurant-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; font-size: var(--text-sm); color: var(--muted); }
+.restaurant-hours { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; font-size: var(--text-sm); color: var(--ink-2); }
+.restaurant-hours .icon { color: var(--muted); }
+.restaurant-hours-label { color: var(--muted); }
+.restaurant-hours-source { color: var(--muted); }
 .restaurant-reason { font-size: var(--text-sm); color: var(--ink-2); }
 .restaurant-highlights { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
 .restaurant-highlights ul { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -499,7 +510,6 @@ button:disabled { cursor: not-allowed; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
-  .dish-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-layout { grid-template-columns: minmax(0, 1fr) 240px; gap: var(--space-6); }
 }
 @media (max-width: 900px) {
@@ -526,11 +536,12 @@ button:disabled { cursor: not-allowed; }
 }
 @media (max-width: 640px) {
   .dish-grid, .dish-grid.n-2, .dish-grid.n-1 { grid-template-columns: minmax(0, 1fr); }
-  .dish-card { flex-direction: row; flex-wrap: wrap; }
-  .dish-card-media { width: 92px; }
-  .dish-card-media .thumb { height: 100%; min-height: 92px; }
-  .dish-card-body { width: calc(100% - 92px); flex: none; }
-  .dish-card-foot { width: 100%; border-top: 1px solid var(--line); padding-top: 8px; }
+  .dish-card-media { padding: 10px 0 10px 10px; }
+  .thumb-chat { width: 88px; height: 88px; }
+  .thumb-chat .thumb-glyph { font-size: 32px; }
+  .dish-rank { top: 14px; left: 14px; }
+  .dish-card-body { padding: 10px 12px 8px; }
+  .dish-card-foot { border-top: 1px solid var(--line); padding-top: 8px; }
   .discover-grid { grid-template-columns: minmax(0, 1fr); }
   .hero-art { width: 104px; }
   .agent-empty-mascot { width: 128px; }

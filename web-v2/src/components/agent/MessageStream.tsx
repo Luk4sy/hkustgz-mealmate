@@ -10,12 +10,13 @@ import { RestaurantList } from '../recommendation/RestaurantList.tsx'
 import { ContextChip } from './ContextChip.tsx'
 import { RunProgress } from './RunProgress.tsx'
 
-export function BlockView({ block }: { block: ResultBlock }): React.JSX.Element {
+/** `historical`: the block was restored from saved history, not produced in this tab. */
+export function BlockView({ block, historical = false }: { block: ResultBlock; historical?: boolean }): React.JSX.Element {
   switch (block.type) {
     case 'dishes':
       return <DishBatch items={block.items} batch={block.batch} alternative={block.alternative} />
     case 'restaurants':
-      return <RestaurantList items={block.items} alternative={block.alternative} />
+      return <RestaurantList items={block.items} alternative={block.alternative} historical={historical} />
     case 'comparison':
       return <ComparisonTable comparison={block.comparison} />
     case 'notice':
@@ -68,7 +69,8 @@ function AssistantTurn({ message, isLast, onSuggestion, onRetry, onRecover }: {
             {!terminal ? <span className="caret" aria-hidden="true" /> : null}
           </p>
         ) : typing ? <span className="typing" aria-hidden="true"><i /><i /><i /></span> : null}
-        {message.blocks.map((block, i) => <BlockView key={i} block={block} />)}
+        {/* Runs started in this tab carry a start time; restored history does not. */}
+        {message.blocks.map((block, i) => <BlockView key={i} block={block} historical={run.startedAt === null} />)}
         {run.status === 'failed' ? (
           <div className="run-alert" role="alert">
             <Icon name="alert" size={16} />

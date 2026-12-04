@@ -88,3 +88,40 @@ test('restaurant results render the logo for the stable restaurant ID only', asy
   assert.match(unknown, /class="restaurant-logo[^>]*><svg/)
   assert.doesNotMatch(unknown, /<img/)
 })
+
+test('HTTP chat cards link to detail pages by stable ID and keep the recommended spec', async (t) => {
+  const vite = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    esbuild: { jsx: 'automatic' },
+  })
+  t.after(() => vite.close())
+  const { DishCard } = await vite.ssrLoadModule('/src/components/recommendation/DishCard.tsx')
+  const { RestaurantRow } = await vite.ssrLoadModule('/src/components/recommendation/RestaurantList.tsx')
+  const { AgentProvider } = await vite.ssrLoadModule('/src/state/AgentProvider.tsx')
+  const { I18nProvider } = await vite.ssrLoadModule('/src/i18n/I18n.tsx')
+  const { createHttpAdapter } = await vite.ssrLoadModule('/src/adapters/http/index.ts')
+  const adapter = createHttpAdapter({ storage: null })
+  const render = (node: React.ReactNode) => renderToString(createElement(I18nProvider, { initial: 'zh' }, createElement(AgentProvider, { adapter }, node)))
+
+  const dish = (variant: unknown) => render(createElement(DishCard, { rank: 1, item: {
+    dish: { id: 'F_GT_014', name: '泰式打抛肉饭', restaurantId: 'REST_GT_001', restaurantName: '光塔餐厅', area: null, category: null, imageUrl: null, tags: [], demo: false },
+    variant, reason: null, matches: [],
+  } }))
+  const withSpec = dish({ id: 'F_GT_014:base', name: null, priceYuan: 22.8 })
+  // Name (focusable) and photo (pointer only) open the dish with its spec; the restaurant name opens the restaurant.
+  assert.equal(withSpec.match(/href="#\/dishes\/F_GT_014\?variant=F_GT_014%3Abase"/g)?.length, 2)
+  assert.match(withSpec, /<a class="dish-card-media" href="#\/dishes\/F_GT_014\?variant=F_GT_014%3Abase" tabindex="-1" aria-hidden="true">/)
+  assert.match(withSpec, /<h3[^>]*><a href="#\/dishes\/F_GT_014\?variant=F_GT_014%3Abase">泰式打抛肉饭<\/a>/)
+  assert.match(withSpec, /href="#\/restaurants\/REST_GT_001">光塔餐厅<\/a>/)
+  assert.match(withSpec, /暂无图片/)
+  assert.doesNotMatch(dish(null), /variant=/)
+
+  const row = render(createElement(RestaurantRow, { rank: 1, item: {
+    restaurant: { id: 'REST_GT_001', name: '光塔餐厅', area: null, address: null, categories: [], openingStatus: 'unknown', hours: null, demo: false },
+    reason: null, highlights: [{ dishId: 'F_GT_014', name: '泰式打抛肉饭', priceYuan: 22.8 }], matches: [],
+  } }))
+  assert.match(row, /<h3[^>]*><a href="#\/restaurants\/REST_GT_001">光塔餐厅<\/a>/)
+  assert.match(row, /<a href="#\/dishes\/F_GT_014">泰式打抛肉饭<\/a>/)
+})

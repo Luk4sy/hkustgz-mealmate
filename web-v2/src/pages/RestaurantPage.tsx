@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { canGoBackInApp, lastExploreRoute } from '../app/history.ts'
 import { href } from '../app/routes.ts'
-import type { Dish, Locale, Restaurant } from '../contracts/domain.ts'
-import { scheduleText } from '../features/schedule.ts'
+import type { Dish, Restaurant } from '../contracts/domain.ts'
+import { hoursText } from '../features/schedule.ts'
 import { NotFoundError } from '../adapters/types.ts'
 import { useI18n } from '../i18n/I18n.tsx'
 import { useAgent } from '../state/AgentProvider.tsx'
@@ -89,11 +89,6 @@ function MenuSection({ restaurant, menu }: { restaurant: Restaurant; menu: Paged
 }
 
 const dishId = (d: Dish) => d.id
-
-/** Recorded hours as text: the stored string, else the formatted weekly schedule. */
-export function hoursText(r: Restaurant, locale: Locale): string | null {
-  return r.hours ?? (r.schedule ? scheduleText(r.schedule, r.closedWeekdays ?? [], locale) : null)
-}
 
 export function RestaurantPage({ id }: { id: string }): React.JSX.Element {
   const { t, locale } = useI18n()

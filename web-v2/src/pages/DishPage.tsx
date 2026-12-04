@@ -10,7 +10,8 @@ import { catalogErrorText, DemoBadge, DishThumb, EmptyState, ErrorState, Loading
 import { Icon } from '../components/common/Icon.tsx'
 import { EntityActions } from '../components/catalog/EntityActions.tsx'
 import { locationText } from '../components/catalog/CatalogBits.tsx'
-import { BackLink, Fact, hoursText } from './RestaurantPage.tsx'
+import { hoursText } from '../features/schedule.ts'
+import { BackLink, Fact } from './RestaurantPage.tsx'
 
 function labelText(t: Translate, label: MenuLabel): string | null {
   if (label.status === 'recorded') return label.value

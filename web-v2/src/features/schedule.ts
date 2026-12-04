@@ -1,4 +1,4 @@
-import type { Locale, ScheduleEntry } from '../contracts/domain.ts'
+import type { Locale, Restaurant, ScheduleEntry } from '../contracts/domain.ts'
 
 const DAYS: Record<Locale, string[]> = {
   zh: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
@@ -57,4 +57,9 @@ export function scheduleText(rows: ScheduleEntry[], closedWeekdays: number[], lo
   const closed = closedWeekdays.filter(isDay)
   if (closed.length) parts.push(words.closed(weekdayText(closed, locale)))
   return parts.length && groups.size ? parts.join(words.rows) : null
+}
+
+/** Recorded hours as text: the stored string, else the formatted weekly schedule. */
+export function hoursText(r: Restaurant, locale: Locale): string | null {
+  return r.hours ?? (r.schedule ? scheduleText(r.schedule, r.closedWeekdays ?? [], locale) : null)
 }

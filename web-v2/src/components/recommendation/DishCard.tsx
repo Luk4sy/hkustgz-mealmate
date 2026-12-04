@@ -47,21 +47,26 @@ export function DishCard({ item, rank }: { item: DishRecommendation; rank?: numb
   const { dish, variant } = item
   const ref: EntityRef = { kind: 'dish', id: dish.id, name: dish.name, restaurantId: dish.restaurantId, variantId: variant?.id }
   const titleId = useId()
+  // Stable IDs only: the recommended specification is preselected on the detail page.
+  const detail = href({ name: 'dish', id: dish.id, ...(variant && { variantId: variant.id }) })
   return (
     <article className="dish-card" aria-labelledby={titleId} data-food-id={dish.id} data-variant-id={variant?.id}>
-      <div className="dish-card-media">
-        <DishThumb name={dish.name} imageUrl={dish.imageUrl} />
-        {rank !== undefined ? <span className="dish-rank" aria-hidden="true">{rank}</span> : null}
-      </div>
+      {/* The photo repeats the name link for pointer users; keyboard and screen readers use the name. */}
+      <a className="dish-card-media" href={detail} tabIndex={-1} aria-hidden="true">
+        <DishThumb name={dish.name} imageUrl={dish.imageUrl} size="chat" />
+        {rank !== undefined ? <span className="dish-rank">{rank}</span> : null}
+      </a>
       <div className="dish-card-body">
         <header className="dish-card-head">
           <h3 id={titleId} className="dish-name">
-            {adapter.mode === 'demo' ? <a href={href({ name: 'dish', id: dish.id })}>{dish.name}</a> : dish.name}
+            <a href={detail}>{dish.name}</a>
           </h3>
           <DemoBadge show={dish.demo} />
         </header>
         <p className="dish-place">
-          <span>{dish.restaurantName ?? t('card.restaurantUnknown')}</span>
+          {dish.restaurantName
+            ? <a className="dish-place-link" href={href({ name: 'restaurant', id: dish.restaurantId })}>{dish.restaurantName}</a>
+            : <span>{t('card.restaurantUnknown')}</span>}
           <span className="dot" aria-hidden="true">·</span>
           <span className={dish.area ? '' : 'is-unknown'}>{dish.area ?? t('card.areaUnknown')}</span>
         </p>
@@ -74,7 +79,7 @@ export function DishCard({ item, rank }: { item: DishRecommendation; rank?: numb
       </div>
       {adapter.mode === 'demo' ? <footer className="dish-card-foot">
         <AddToChatButton entity={ref} />
-        <a className="btn btn-link btn-sm" href={href({ name: 'dish', id: dish.id })}>
+        <a className="btn btn-link btn-sm" href={detail}>
           {t('card.details')} <Icon name="chevron" size={13} />
         </a>
       </footer> : null}

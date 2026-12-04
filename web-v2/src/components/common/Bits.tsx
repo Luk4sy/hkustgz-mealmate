@@ -91,7 +91,7 @@ export function usableImageUrl(imageUrl: string | null): string | null {
 }
 
 /** Dish image, or a quiet typographic placeholder when no usable image exists or it fails to load. */
-export function DishThumb({ name, imageUrl, size = 'md' }: { name: string; imageUrl: string | null; size?: 'sm' | 'md' | 'lg' | 'card' }): React.JSX.Element {
+export function DishThumb({ name, imageUrl, size = 'md' }: { name: string; imageUrl: string | null; size?: 'sm' | 'md' | 'lg' | 'card' | 'chat' }): React.JSX.Element {
   const { t } = useI18n()
   const [failed, setFailed] = useState<string | null>(null)
   const usable = usableImageUrl(imageUrl)
