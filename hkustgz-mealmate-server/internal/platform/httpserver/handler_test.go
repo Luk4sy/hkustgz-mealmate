@@ -9,7 +9,7 @@ import (
 
 func TestHealth(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	NewHandler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	NewHandler(nil).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d", recorder.Code)
 	}
@@ -39,7 +39,7 @@ func TestRouting(t *testing.T) {
 	} {
 		t.Run(tc.method+tc.path, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			NewHandler().ServeHTTP(recorder, httptest.NewRequest(tc.method, tc.path, nil))
+			NewHandler(nil).ServeHTTP(recorder, httptest.NewRequest(tc.method, tc.path, nil))
 			if recorder.Code != tc.status {
 				t.Fatalf("got %d want %d", recorder.Code, tc.status)
 			}

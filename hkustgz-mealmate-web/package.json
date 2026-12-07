@@ -2,38 +2,30 @@
   "name": "hkustgz-mealmate-web",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=24 <25",
     "npm": ">=11 <12"
   },
   "scripts": {
-    "dev:weapp": "taro build --type weapp --watch",
-    "build:weapp": "taro build --type weapp",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/services/*.test.ts"
+    "test": "node --test \"src/**/*.test.ts\"",
+    "check:build": "node scripts/check-build.mjs",
+    "fixture": "node scripts/fixture-server.mjs"
   },
   "dependencies": {
-    "@tarojs/components": "4.3.1",
-    "@tarojs/react": "4.3.1",
-    "@tarojs/runtime": "4.3.1",
-    "@tarojs/shared": "4.3.1",
-    "@tarojs/taro": "4.3.1",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
-    "@babel/plugin-proposal-decorators": "7.29.7",
-    "@babel/plugin-transform-class-properties": "7.29.7",
-    "@tarojs/cli": "4.3.1",
-    "@tarojs/helper": "4.3.1",
-    "@tarojs/plugin-framework-react": "4.3.1",
-    "@tarojs/plugin-platform-weapp": "4.3.1",
-    "@tarojs/vite-runner": "4.3.1",
     "@types/node": "24.10.0",
     "@types/react": "18.3.26",
-    "@vitejs/plugin-react": "4.7.0",
-    "postcss": "8.5.6",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "5.2.0",
     "typescript": "5.9.3",
-    "vite": "4.5.14"
+    "vite": "7.3.8"
   }
 }

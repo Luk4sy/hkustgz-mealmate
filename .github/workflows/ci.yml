@@ -25,6 +25,8 @@ jobs:
           persist-credentials: false
       - name: Test document checker
         run: python3 -m unittest discover -s scripts/ci -p 'test_*.py' -v
+      - name: Test demo account setup and profile constraints
+        run: python3 -m unittest discover -s hkustgz-mealmate-server/scripts -v
       - name: Check documentation
         run: python3 scripts/ci/check_docs.py
       - name: Check whitespace in tracked files
@@ -47,7 +49,8 @@ jobs:
         with:
           go-version: '1.27.x'
           check-latest: true
-          cache: false # Standard library only; enable with go.sum when dependencies are added.
+          cache: true
+          cache-dependency-path: hkustgz-mealmate-server/go.sum
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - name: Vet
@@ -57,8 +60,8 @@ jobs:
       - name: Build server
         run: go build -o bin/mealmate-server ./cmd/server
 
-  mini-program:
-    name: Mini program test and build
+  web:
+    name: Web test and build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -81,11 +84,7 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
-      - name: Build WeChat mini program
-        run: npm run build:weapp
+      - name: Build Web app
+        run: npm run build
       - name: Verify build output
-        run: |
-          test -s dist/app.json
-          test -s dist/app.js
-          test -s dist/pages/index/index.wxml
-          test -s dist/pages/index/index.js
+        run: npm run check:build

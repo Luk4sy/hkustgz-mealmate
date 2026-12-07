@@ -1,0 +1,88 @@
+package runs
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	rt "github.com/Luk4sy/hkustgz-mealmate/hkustgz-mealmate-server/internal/v2/runtime"
+)
+
+const (
+	phaseSettling            = "settling"
+	phaseRecovering          = "recovering"
+	settlementAttemptTimeout = 250 * time.Millisecond
+)
+
+type settlementState struct {
+	owner, phase string
+}
+
+func (m *Manager) settlementPhase(owner, id string) string {
+	m.activeMu.RLock()
+	defer m.activeMu.RUnlock()
+	state := m.settlements[id]
+	if state.owner == owner {
+		return state.phase
+	}
+	return ""
+}
+
+// Recovery reads the Run and any accepted pending additions from SQLite.
+func (m *Manager) endExecution(l *live, cause error) {
+	l.gate.Lock()
+	m.activeMu.Lock()
+	delete(m.active, l.id)
+	m.settlements[l.id] = settlementState{l.owner, phaseSettling}
+	m.activeMu.Unlock()
+	l.gate.Unlock()
+	// The SDK or a tool can report success. Only the original durable row
+	// establishes completion; if it is still running, no finish was committed.
+	status, code := "failed", "missing_finish"
+	if cause != nil {
+		code = rt.Code(cause)
+	}
+	if code == "user_cancelled" {
+		status = "cancelled"
+	}
+	m.wg.Add(1)
+	go m.settle(l.id, l.owner, status, code)
+}
+
+func (m *Manager) settle(id, owner, status, code string) {
+	defer m.wg.Done()
+	defer func() {
+		m.activeMu.Lock()
+		delete(m.settlements, id)
+		m.activeMu.Unlock()
+	}()
+	// Allow one bounded cleanup even on graceful shutdown. Subsequent recovery
+	// belongs to the service lifetime. Startup recovers a still-running row.
+	parent := context.WithoutCancel(m.ctx)
+	for delay := 25 * time.Millisecond; ; delay = min(delay*2, time.Second) {
+		ctx, cancel := context.WithTimeout(parent, settlementAttemptTimeout)
+		err := transaction(ctx, m.db, func(tx *sql.Tx) error {
+			var prior string
+			if err := tx.QueryRowContext(ctx, "SELECT status FROM v2_run WHERE id=?", id).Scan(&prior); err != nil {
+				return err
+			}
+			if prior != "running" {
+				return nil
+			}
+			return terminal(ctx, tx, id, status, code)
+		})
+		cancel()
+		if err == nil {
+			return
+		}
+		m.activeMu.Lock()
+		m.settlements[id] = settlementState{owner, phaseRecovering}
+		m.activeMu.Unlock()
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		parent = m.ctx
+	}
+}

@@ -1,0 +1,4008 @@
+{
+  "approval_id": "slice2-phase1-lzlm-double-meals",
+  "inventory_sha256": "b87ee0aff68258d5c7ca5bfdd1681c7b4c6eb49afdd2852b2cedd5b24317f429",
+  "restaurant_id": "REST_LZLM_001",
+  "items": [
+    {
+      "food_id": "LZLM_139",
+      "meal_role": "unknown",
+      "item_type": "combo",
+      "serving_scope": "multi_person",
+      "review_status": "confirmed"
+    },
+    {
+      "food_id": "LZLM_140",
+      "meal_role": "unknown",
+      "item_type": "combo",
+      "serving_scope": "multi_person",
+      "review_status": "confirmed"
+    },
+    {
+      "food_id": "LZLM_141",
+      "meal_role": "unknown",
+      "item_type": "combo",
+      "serving_scope": "multi_person",
+      "review_status": "confirmed"
+    }
+  ],
+  "confirmed_classifications": [
+    {
+      "food_id": "ZGF_041",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "multi_person"
+    },
+    {
+      "food_id": "ZGF_049",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "multi_person"
+    },
+    {
+      "food_id": "ZGF_050",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "multi_person"
+    },
+    {
+      "food_id": "F_XLJ_079",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_080",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_081",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_082",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_014_ADDON",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_015_ADDON",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_016_ADDON",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_017_ADDON",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_018_ADDON",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_019_ADDON",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_010",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_047",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_057",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_076_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_076_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_077_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_077_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_078_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_078_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_079_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_079_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_080_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_080_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_081_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_081_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_082_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_082_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_083_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_083_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_084_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_084_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_085_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_085_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_086_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_086_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_002",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_003",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_004",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_005",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_006",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_007",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_008",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_010",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_012",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_014",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_015",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_016",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_017",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_018",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_019",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_020",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_021",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_022",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_023",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_024",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_025",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_026",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_027",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_028",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_029",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_030",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_031",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_033",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_034",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_037",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_038",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_039",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_040",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_041",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_042",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_043",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_052",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_053",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_055",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_056",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_057",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_058",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_059",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_060",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_063",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_064",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_065",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_066",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_067",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_069",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_BF_070",
+      "restaurant_id": "REST_BF_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_001",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_002",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_003",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_004",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_005",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_006",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_007",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_008",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_009",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_010",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_011",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_012",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_013",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_014",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_015",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_016",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_017",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_018",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_019",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_020",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_021",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_022",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_023",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_024",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_025",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_026",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_027",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_028",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_029",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_030",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_031",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_032",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_033",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_034",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_035",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_GT_036",
+      "restaurant_id": "REST_GT_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_001",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_002",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_003",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_004",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_005",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_006",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_007",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_008",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_009",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_010",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_011",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_012",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_013",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_015",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_016",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_017",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_018",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_020",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_021",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_022",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_023",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_024",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_025",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_027",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_028",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_029",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_030",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_031",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_032",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_033",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_034",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_035",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_036",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_037",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_038",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_039",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_040",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_041",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_042",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_043",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_044",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_045",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_046",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_047",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_048",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_049",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_050",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_051",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_052",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_053",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_054",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_055",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_056",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_057",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_058",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_059",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_060",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_061",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_062",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_063",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_064",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_065",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_066",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_067",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_068",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_069",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_070",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_071",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_072",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_073",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_074",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_075",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_076",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_077",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_078",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_079",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_080",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_081",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_086",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_087",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_089",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_090",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_091",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_092",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_093",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_096",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_097",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_098",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_099",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_100",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_101",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_104",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_105",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_107",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_110",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_112",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_113",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_114",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_115",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_116",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_117",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_118",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_119",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_120",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_121",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_122",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_123",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_124",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_125",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_126",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_127",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_128",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_129",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_130",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_131",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_132",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_133",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_134",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_135",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_136",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_137",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_138",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_142",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_143",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_144",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_145",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_146",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_147",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_148",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_150",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_151",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_152",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_153",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_154",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_155",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_156",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_157",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_158",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_160",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_162",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "LZLM_163",
+      "restaurant_id": "REST_LZLM_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_001",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_002",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_003",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_004",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_005",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_006",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_007",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_008",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_009",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_010",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_011",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_013",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_015",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_016",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_017",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_019",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_020",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_021",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_022",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_023",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_024",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_025",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_026",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_027",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_028",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "QX_029",
+      "restaurant_id": "REST_QX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_001",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_002",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_003",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_004",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_005",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_006",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_007",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_008",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_009",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_010",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_011",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_012",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_013",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_014",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_015",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_016",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_017",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_018",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_019",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_020",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_021",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_022",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_023",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_024",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_025",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_026",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_028",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_029",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_030",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_031",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_032",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_033",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_034",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_035",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_036",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_037",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_039",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_040",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_041",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_042",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_043",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_044",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_045",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_046",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_047",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_048",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_050",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_051",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_052",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_053",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_054",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_055",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_056",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_060",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_061",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_062",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_063",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_064",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_065",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SL_066",
+      "restaurant_id": "REST_SENLV_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_001",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_002",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_003",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_004",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_005",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_006",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_007",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_008",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_009",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_010",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_011",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_012",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_013",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_014",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_015",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_016",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_017_FEN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_017_MIAN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_018_FEN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_018_MIAN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_019",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_020_FEN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_020_MIAN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_021",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_022",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_023_FEN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_023_MIAN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_024_FEN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_024_MIAN",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_025",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_026",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_030",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_031",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_032",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_033",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_034",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_035",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_036",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_038",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_039",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_040",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_041",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_042",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_043",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_044",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_047",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_048",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_049",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_050",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_051",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_052",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_053",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_054",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SF_055",
+      "restaurant_id": "REST_SUFEN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_001",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_002",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_003",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_004",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_005",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_006",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_007",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_008",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_009",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_011",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_012",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_013",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_014",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_015",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_016",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_018",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_022",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_029_FEN",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_029_MIAN",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_034",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_042",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_043",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_044",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_045",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_046",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_048",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_059",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_060",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_061",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_062",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_064",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_065",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_070",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_087_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_087_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_088_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_088_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_089_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_089_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_091_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_091_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_092_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_092_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_093_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_093_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_094_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_094_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_095_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_095_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_096_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_096_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_097_NOODLE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_097_RICE",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_108",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_109",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_110",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_111",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_113",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_114",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "SX_115",
+      "restaurant_id": "REST_SX_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_001",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_002",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_003",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_004",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_005",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_006",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_007",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_008",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_009",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_010",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_015",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_020",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_022",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_024",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_025",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_026",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_027",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_028",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_029",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_030",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_031",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_032",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_033",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_034",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_035",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_036",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_037",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_038",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_039",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_040",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_041",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_042",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_043",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_044",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_045",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_046",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_047",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_048",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_049",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_050",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_051",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_052",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_053",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_054",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_055",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_056",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_057",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_058",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_059",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_060",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_061",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_062",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_063",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_064",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_065",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_072",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_073",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_076",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "F_XLJ_077",
+      "restaurant_id": "REST_XLJ_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_003",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_004",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_005",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_006",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_007",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_008",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_009",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_010",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_011",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_012",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_013",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_014",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_015",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_016",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_017",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_018",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_019",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_020",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_021",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_025",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_026",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_027",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_029",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_030",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_031",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_032",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_034",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_035",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_038",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_041",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_042",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_043",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_044",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_046",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_047",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_048",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_049",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_050",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_051",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_052",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_053",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_054",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_055",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_056",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_058",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_060",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_061",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_063",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_064",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_067",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_068",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_069",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_071",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_072",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_073",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_074",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_075",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_076",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_077",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_078",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_079",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_081",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_082",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_085",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_086",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_087",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_088",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_089",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_090",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_104",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_105",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_106",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_107",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "YL_108",
+      "restaurant_id": "REST_YILIN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_001",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_002",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_003",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_004",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_005",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_006",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_007",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_008",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_009",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_010",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_011",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_012",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_013",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_014",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_026",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_037",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_038",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_039",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_040",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_042",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_043",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_044",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_045",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_047",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_048",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_051",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_052",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_053",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_054",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_055",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_056",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_057",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_058",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_059",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_060",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "combo",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_061",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_062",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_064",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_065",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_066",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_067",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_068",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_069",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_070",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_071",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_072",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_073",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_074",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZGF_075",
+      "restaurant_id": "REST_ZHENGONGFU_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_010",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_012",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_013",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_014_GUOTIAO",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_015_GUOTIAO",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_016_GUOTIAO",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_017_GUOTIAO",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_018_GUOTIAO",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_019_GUOTIAO",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_021",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "add_on",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_022",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_025",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_026",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_027",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    },
+    {
+      "food_id": "ZS_028",
+      "restaurant_id": "REST_ZHONGSHAN_001",
+      "item_type": "standalone",
+      "serving_scope": "unknown"
+    }
+  ]
+}
