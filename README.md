@@ -40,4 +40,4 @@ React `b4d94aa` 经 Vite 代理连接 Go 的 `menu` 模式，使用独立测试�
 
 “午饭 5 元以内吃面”返回两张 5 元卡片，候选不足提示也随历史读回。两张卡分别为“加拉面”和“加乌冬面”，原始菜单都归入“加面”。单餐推荐现已按分类排除“加面”“加料”“另加类”。同一份菜单上复测“午饭5元以内吃面”返回零张卡片，刷新后可读回；公开搜索和详情仍可查到这两项。真实 DeepSeek 的选菜质量和重选延迟留待后续验收。
 
-启动、测试与构建命令见 [后端说明](hkustgz-mealmate-server/README.md) 和 [前端说明](hkustgz-mealmate-web/README.md)。当前 CI 仍构建原 Taro 骨架，切换 Web 产物是前端迁移的一部分。
+启动、测试与构建命令见 [后端说明](hkustgz-mealmate-server/README.md) 和 [前端说明](hkustgz-mealmate-web/README.md)。CI 的前端作业检查 Vite Web 产物。

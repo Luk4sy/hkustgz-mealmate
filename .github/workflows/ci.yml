@@ -60,8 +60,8 @@ jobs:
       - name: Build server
         run: go build -o bin/mealmate-server ./cmd/server
 
-  mini-program:
-    name: Mini program test and build
+  web:
+    name: Web test and build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -84,11 +84,7 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
-      - name: Build WeChat mini program
-        run: npm run build:weapp
+      - name: Build Web app
+        run: npm run build
       - name: Verify build output
-        run: |
-          test -s dist/app.json
-          test -s dist/app.js
-          test -s dist/pages/index/index.wxml
-          test -s dist/pages/index/index.js
+        run: npm run check:build
